@@ -1,4 +1,4 @@
-/* tilo-notes.js (v21 / schema v3)
+/* tilo-notes.js (v22 / schema v3)
  * دفترچه یادداشت مستقل، آفلاین و RTL برای وب‌اپ tilo
  * بدون وابستگی خارجی، سازگار با Vue 3 و بدون تداخل با کلیدهای localStorage دیگر
  */
@@ -620,7 +620,8 @@
       /* FAB شناور پایین-راست بالای نوار موبایل tilo */
       'html body > #tn2-fab {',
       '  position: fixed !important;',
-      '  right: 16px;',
+      '  left: 16px;',
+      '  right: auto;',
       '  bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;',
       '  z-index: 99985 !important;',
       '  width: 50px;',
@@ -638,7 +639,7 @@
       '  touch-action: manipulation;',
       '  transition: transform 165ms cubic-bezier(0.2, 0, 0, 1), background-color 165ms cubic-bezier(0.2, 0, 0, 1), opacity 165ms;',
       '}',
-      'html body > #tn2-fab.tn2-fab-shifted { right: 72px; }',
+      'html body > #tn2-fab.tn2-fab-shifted { left: 72px; right: auto; }',
       'html body > #tn2-fab:hover { background: #356953; }',
       'html body > #tn2-fab:active { transform: scale(0.95); }',
       '@media (min-width: 768px) {',
@@ -1228,6 +1229,7 @@
         '<input id="tn2-pin-input" type="password" inputmode="numeric" autocomplete="off" class="tn2-pin-in" placeholder="••••">' +
         (state.pinError ? '<div style="font-size:12px;color:var(--tn-danger);font-weight:700;">' + esc(state.pinError) + '</div>' : '') +
         '<button type="button" class="tn2-btn is-primary" data-act="unlock" style="height:42px;">ورود به دفترچه</button>' +
+        '<button type="button" class="tn2-btn is-sm" data-act="clear-pin" style="height:40px;">رمز را فراموش کردم — حذف رمز</button>' +
       '</div>' +
     '</div>';
   }
@@ -1642,6 +1644,16 @@
     showToast('دسته «' + newCat.name + '» اضافه شد');
   }
 
+  
+  function forceClearPin() {
+    if (!window.confirm('رمز دفترچه حذف شود؟\n(یادداشت‌ها پاک نمی‌شوند)')) return;
+    safeRemoveItem(KEYS.PIN);
+    state.unlocked = true;
+    state.pinError = '';
+    paint();
+    showToast('رمز حذف شد');
+  }
+
   function managePin() {
     var existing = safeGetItem(KEYS.PIN);
     if (existing) {
@@ -1722,6 +1734,9 @@
           break;
         case 'unlock':
           tryUnlock();
+          break;
+        case 'clear-pin':
+          forceClearPin();
           break;
         case 'mob-list':
           flushPendingSave();
