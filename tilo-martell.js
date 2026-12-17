@@ -1,5 +1,5 @@
 /**
- * tilo | ماژول تایم‌بلاک زندگی (سبک Google Calendar موبایل + time-block حرفه‌ای — v42)
+ * tilo | ماژول تایم‌بلاک زندگی (سبک Google Calendar موبایل + time-block حرفه‌ای — v43 · UI clean + no notif)
  * کلید اصلی (بدون تغییر): tilo_martell_planner
  * کلید رنگ‌های سفارشی: tilo_martell_custom_colors (حداکثر ۱۲ رنگ اخیر)
  * کلید تنظیمات یادآوری: tilo_martell_notif_prefs
@@ -96,7 +96,6 @@
     };
 
     const TOOLS_TABS = [
-        { id: 'notif', icon: '', label: 'یادآوری' },
         { id: 'paste', icon: '', label: 'پیست' },
         { id: 'delay', icon: '', label: 'جابه‌جایی' },
         { id: 'routine', icon: '', label: 'کپی روز' },
@@ -566,57 +565,7 @@
         };
     }
 
-    function checkUpcomingNotifications() {
-        if (!uiState.notifPrefs.enabled || getNotifPermissionState() !== 'granted') return;
-        const store = loadStore();
-        const todayISO = getTehranTodayISO();
-        const nowMins = getTehranNowMinutes();
-        const lead = uiState.notifPrefs.leadMinutes || 10;
-
-        const todayTimed = store.blocks
-            .filter(b => b.date === todayISO && !b.done && b.start !== null && b.end !== null && b.end > b.start)
-            .sort((a, b) => a.start - b.start);
-
-        if (!todayTimed.length) return;
-
-        const currentBlk = todayTimed.find(b => b.start <= nowMins && nowMins < b.end) || null;
-
-        // ۱) اعلان لحظه شروع بلوک
-        const startingNow = todayTimed.find(b => nowMins >= b.start && nowMins <= b.start + 2);
-        if (startingNow) {
-            const startKey = `${todayISO}|${startingNow.id}|start|${startingNow.start}`;
-            if (!sentNotifKeys.has(startKey)) {
-                markNotifSent(startKey);
-                dispatchBrowserNotification(
-                    `شروع شد: ${startingNow.title}`,
-                    `ساعت ${minutesToHHMM(startingNow.start)} تا ${minutesToHHMM(startingNow.end)}`,
-                    `tilo-start-${startingNow.id}`
-                );
-            }
-        }
-
-        // ۲) اعلان ۵ / ۱۰ / ۱۵ دقیقه قبل از شروع بلوک بعدی
-        const dueNext = todayTimed.find(b => {
-            const diff = b.start - nowMins;
-            return diff > 0 && diff <= lead;
-        });
-        if (dueNext) {
-            const preKey = `${todayISO}|${dueNext.id}|pre|${dueNext.start}|${lead}`;
-            if (!sentNotifKeys.has(preKey)) {
-                const minsLeft = dueNext.start - nowMins;
-                const bodyParts = [`شروع ${minutesToHHMM(dueNext.start)} (${minsLeft} دقیقه دیگر)`];
-                if (currentBlk && currentBlk.id !== dueNext.id) {
-                    bodyParts.push(`الان: ${currentBlk.title} تا ${minutesToHHMM(currentBlk.end)}`);
-                }
-                markNotifSent(preKey);
-                dispatchBrowserNotification(
-                    `تا ${minsLeft} دقیقه دیگر: ${dueNext.title}`,
-                    bodyParts.join(' · '),
-                    `tilo-pre-${dueNext.id}`
-                );
-            }
-        }
-    }
+    function checkUpcomingNotifications() { /* notifications removed by user request */ }
 
     async function sendRealTestNotification() {
         const perm = getNotifPermissionState();
@@ -840,7 +789,7 @@
         daySubView: 'list',
         sheetOpen: false,
         toolsOpen: false,
-        activeTool: 'notif',
+        activeTool: 'paste',
         editingBlockId: null,
         submitting: false,
         form: {
@@ -1735,7 +1684,150 @@
 
             /* کارت رویداد فشرده و تمام‌رنگی (Google Calendar Mobile) */
             .tltb-block-list { display: flex; flex-direction: column; gap: 6px; }
-            .tltb-block-card {
+            
+            /* ===== Event cards — Google Schedule style ===== */
+            .tltb-block-list {
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+                padding: 4px 0 8px;
+            }
+            .tltb-ev {
+                display: grid;
+                grid-template-columns: 40px minmax(0, 1fr) 44px;
+                align-items: center;
+                gap: 8px;
+                min-height: 56px;
+                padding: 10px 10px 10px 6px;
+                border-radius: 12px;
+                background: var(--ev-bg, var(--m-inset));
+                color: var(--ev-fg, var(--m-text));
+                border: none;
+                border-right: 4px solid var(--ev-accent, var(--m-accent));
+                box-shadow: none;
+                cursor: pointer;
+                touch-action: manipulation;
+                transition: transform 120ms var(--m-ease), opacity 150ms ease;
+            }
+            .tltb-ev:active { transform: scale(0.985); }
+            .tltb-ev.is-done {
+                opacity: 0.48;
+            }
+            .tltb-ev.is-done .tltb-ev-title {
+                text-decoration: line-through;
+                text-decoration-thickness: 1px;
+            }
+            .tltb-ev.is-domino {
+                box-shadow: inset 0 0 0 1px rgba(255, 200, 80, 0.35);
+            }
+            .tltb-ev-check {
+                width: 40px;
+                height: 40px;
+                border: none;
+                background: transparent;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                padding: 0;
+                cursor: pointer;
+            }
+            .tltb-ev-check-inner {
+                width: 22px;
+                height: 22px;
+                border-radius: 50%;
+                border: 2px solid var(--ev-accent, var(--m-accent));
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 12px;
+                font-weight: 800;
+                color: #fff;
+                background: transparent;
+            }
+            .tltb-ev-check-inner.on {
+                background: var(--ev-accent, var(--m-accent));
+                border-color: var(--ev-accent, var(--m-accent));
+            }
+            .tltb-ev-main { min-width: 0; }
+            .tltb-ev-title {
+                font-size: 13.5px;
+                font-weight: 700;
+                line-height: 1.35;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .tltb-ev-meta {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                margin-top: 3px;
+                font-size: 11px;
+                opacity: 0.78;
+            }
+            .tltb-ev-time {
+                font-weight: 700;
+                font-variant-numeric: tabular-nums;
+                direction: ltr;
+                unicode-bidi: isolate;
+            }
+            .tltb-ev-dur {
+                font-weight: 600;
+                opacity: 0.85;
+            }
+            .tltb-ev-rock {
+                font-size: 10px;
+                font-weight: 800;
+                padding: 1px 6px;
+                border-radius: 999px;
+                background: rgba(255, 196, 80, 0.2);
+                color: #e8c56a;
+            }
+            .tltb-ev-side {
+                font-size: 11px;
+                font-weight: 700;
+                opacity: 0.55;
+                text-align: center;
+                direction: ltr;
+                font-variant-numeric: tabular-nums;
+            }
+            .tltb-now-line {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                margin: 4px 0;
+                padding: 0 4px;
+                font-size: 11px;
+                font-weight: 800;
+                color: #f43f5e;
+            }
+            .tltb-now-line::after {
+                content: '';
+                flex: 1;
+                height: 2px;
+                background: #f43f5e;
+                border-radius: 2px;
+                opacity: 0.85;
+            }
+            .tltb-now-dot {
+                width: 8px;
+                height: 8px;
+                border-radius: 50%;
+                background: #f43f5e;
+                box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.25);
+            }
+            .tltb-summary-bar {
+                font-size: 12px !important;
+                padding: 6px 12px !important;
+            }
+            .tltb-add-cta {
+                border-radius: 28px !important;
+                font-weight: 700 !important;
+                letter-spacing: 0 !important;
+            }
+
+            @media (prefers-reduced-motion: reduce)
+.tltb-block-card {
                 display: flex;
                 align-items: center;
                 border-radius: 10px;
@@ -2432,7 +2524,7 @@
                     <h2 class="tltb-date-title">${selInfo.weekday}، ${selInfo.shortDate}</h2>
                     <div class="tltb-top-btns">
                         ${!isTodaySelected ? `<button type="button" class="tltb-btn is-sm is-active" data-jump-today="1">امروز</button>` : ''}
-                        <button type="button" class="tltb-btn is-sm" data-open-tools="${escapeHtml(uiState.activeTool || 'notif')}" aria-label="ابزارها">⋯ ابزار</button>
+                        <button type="button" class="tltb-btn is-sm" data-open-tools="${escapeHtml(uiState.activeTool || 'paste')}" aria-label="ابزارها">⋯</button>
                         <button type="button" class="tltb-icon-circle" data-close-planner="1" aria-label="بستن">×</button>
                     </div>
                 </div>
@@ -2561,36 +2653,32 @@
     function renderBlockCard(b) {
         const cat = CATEGORIES[b.category] || CATEGORIES.deep;
         const hasTime = b.start !== null && b.end !== null && b.end > b.start;
-        const timeRange = hasTime ? `${minutesToHHMM(b.start)}–${minutesToHHMM(b.end)}` : 'بدون ساعت';
-        const durChip = hasTime ? formatCompactDuration(b.end - b.start) : '';
+        const startLbl = hasTime ? minutesToHHMM(b.start) : '—';
+        const endLbl = hasTime ? minutesToHHMM(b.end) : '';
+        const durMin = hasTime ? (b.end - b.start) : 0;
         const pal = getEventCardColors(b.color);
-
-        const checkStyle = b.done
-            ? `background:${pal.stripe}; border-color:${pal.stripe}; color:#ffffff;`
-            : `border-color:${pal.stripe};`;
+        const icon = cat.icon || '';
 
         return `
-            <div class="tltb-block-card ${b.done ? 'is-done' : ''}"
+            <article class="tltb-ev ${b.done ? 'is-done' : ''} ${b.isDomino ? 'is-domino' : ''}"
                  data-edit-block="${b.id}"
-                 style="background-color:${pal.bg}; border-color:${pal.border}; border-right-color:${pal.stripe}; color:${pal.text};">
-                <button type="button" class="tltb-check-hit" data-toggle-done="${b.id}" aria-label="تغییر وضعیت انجام">
-                    <span class="tltb-check-box ${b.done ? 'checked' : ''}" style="${checkStyle}">✓</span>
+                 style="--ev-bg:${pal.bg}; --ev-fg:${pal.text}; --ev-accent:${pal.stripe};">
+                <button type="button" class="tltb-ev-check" data-toggle-done="${b.id}" aria-label="انجام شد">
+                    <span class="tltb-ev-check-inner ${b.done ? 'on' : ''}">${b.done ? '✓' : ''}</span>
                 </button>
-                <div class="tltb-blk-body">
-                    <div class="tltb-blk-top">
-                        <span class="tltb-blk-time" style="color:${pal.subText};">${timeRange}</span>
-                        <span class="tltb-blk-badges">
-                            ${b.domino ? `<span title="سنگ بزرگ روز" style="font-size:11px;">⭐</span>` : ''}
-                            ${b.note ? `<span title="دارای یادداشت" style="font-size:10px; opacity:0.8;">📝</span>` : ''}
-                            <span style="font-size:11px;" title="${escapeHtml(cat.label)}">${cat.icon}</span>
-                            ${durChip ? `<span class="tltb-dur-chip tltb-num" style="background:${pal.chipBg}; color:${pal.text};">${durChip}</span>` : ''}
-                        </span>
+                <div class="tltb-ev-main">
+                    <div class="tltb-ev-title">${escapeHtml(b.title || 'بدون عنوان')}</div>
+                    <div class="tltb-ev-meta">
+                        ${hasTime ? `<span class="tltb-ev-time tltb-num">${startLbl} – ${endLbl}</span>` : '<span class="tltb-ev-time">بدون ساعت</span>'}
+                        ${durMin ? `<span class="tltb-ev-dur">${durMin}د</span>` : ''}
+                        ${b.isDomino ? '<span class="tltb-ev-rock">سنگ بزرگ</span>' : ''}
                     </div>
-                    <p class="tltb-blk-title" style="color:${pal.text};">${escapeHtml(b.title)}</p>
                 </div>
-            </div>
+                <div class="tltb-ev-side tltb-num">${startLbl}</div>
+            </article>
         `;
     }
+
 
     function renderNowOverlayHtml(percent, nowMins) {
         const clampedPct = Math.max(12, Math.min(88, Math.round(percent)));
@@ -2632,13 +2720,13 @@
         timed.forEach(b => {
             if (isToday && !nowInserted && nowMins < b.end) {
                 nowInserted = true;
-                html += `<div class="tltb-now-line">الان (<span class="tltb-num">${minutesToHHMM(nowMins)}</span>)</div>`;
+                html += `<div class="tltb-now-line"><span class="tltb-now-dot"></span><span class="tltb-num">${minutesToHHMM(nowMins)}</span></div>`;
             }
             html += renderBlockCard(b);
         });
 
         if (isToday && timed.length > 0 && !nowInserted) {
-            html += `<div class="tltb-now-line">الان (<span class="tltb-num">${minutesToHHMM(nowMins)}</span>)</div>`;
+            html += `<div class="tltb-now-line"><span class="tltb-now-dot"></span><span class="tltb-num">${minutesToHHMM(nowMins)}</span></div>`;
         }
 
         if (untimed.length) {
@@ -2686,13 +2774,13 @@
                     `;
                 } else if (nowInGap) {
                     nowRendered = true;
-                    html += `<div class="tltb-now-line">الان (<span class="tltb-num">${minutesToHHMM(nowMins)}</span>)</div>`;
+                    html += `<div class="tltb-now-line"><span class="tltb-now-dot"></span><span class="tltb-num">${minutesToHHMM(nowMins)}</span></div>`;
                 }
             }
 
             if (isToday && !nowRendered && nowMins < b.start) {
                 nowRendered = true;
-                html += `<div class="tltb-now-line">الان (<span class="tltb-num">${minutesToHHMM(nowMins)}</span>)</div>`;
+                html += `<div class="tltb-now-line"><span class="tltb-now-dot"></span><span class="tltb-num">${minutesToHHMM(nowMins)}</span></div>`;
             }
 
             const nowInside = isToday && !nowRendered && nowMins >= b.start && nowMins <= b.end;
@@ -2718,7 +2806,7 @@
         });
 
         if (isToday && !nowRendered) {
-            html += `<div class="tltb-now-line">الان (<span class="tltb-num">${minutesToHHMM(nowMins)}</span>)</div>`;
+            html += `<div class="tltb-now-line"><span class="tltb-now-dot"></span><span class="tltb-num">${minutesToHHMM(nowMins)}</span></div>`;
         }
         html += '</div>';
 
@@ -2958,8 +3046,9 @@
         let tabContent = '';
 
         if (uiState.activeTool === 'notif') {
-            tabContent = renderReminderDashboardHtml();
-        } else if (uiState.activeTool === 'paste') {
+            uiState.activeTool = 'paste';
+        }
+        if (uiState.activeTool === 'paste') {
             let previewHtml = '';
             if (uiState.pastePreview && Array.isArray(uiState.pastePreview.blocks)) {
                 const items = uiState.pastePreview.blocks;
@@ -4118,7 +4207,7 @@
         else openPlanner();
     }
 
-    function openTools(tabId = 'notif') {
+    function openTools(tabId = 'paste') {
         if (!uiState.isOpen) openPlanner();
         uiState.activeTool = tabId;
         uiState.sheetOpen = false;
@@ -4209,15 +4298,15 @@
 
     // بررسی یادآوری قبل از شروع و لحظه شروع هر ۳۰ ثانیه
     setInterval(() => {
-        if (uiState.notifPrefs.enabled && !document.hidden) checkUpcomingNotifications();
+        /* notif off */
     }, 15000);
 
     document.addEventListener('visibilitychange', () => {
-        if (!document.hidden && uiState.notifPrefs.enabled) checkUpcomingNotifications();
+        /* notif off */
     });
 
     window.addEventListener('focus', () => {
-        if (uiState.notifPrefs.enabled) checkUpcomingNotifications();
+        /* notif off */
     });
 
     document.addEventListener('keydown', e => {
@@ -4237,7 +4326,7 @@
 
     function boot() {
         mountLauncher();
-        if (uiState.notifPrefs.enabled) checkUpcomingNotifications();
+        /* notif off */
         setInterval(() => {
             if (!document.getElementById('tilo-martell-launcher') && !document.getElementById('tltb-floating-launcher') && !document.getElementById('tltb-launcher-btn')) {
                 mountLauncher();
