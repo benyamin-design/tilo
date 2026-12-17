@@ -1,5 +1,5 @@
 /**
- * tilo | ماژول تایم‌بلاک زندگی (سبک Google Calendar موبایل + Corporate-Calm)
+ * tilo | ماژول تایم‌بلاک زندگی (سبک Google Calendar موبایل + time-block حرفه‌ای — v40)
  * کلید اصلی (بدون تغییر): tilo_martell_planner
  * کلید رنگ‌های سفارشی: tilo_martell_custom_colors (حداکثر ۱۲ رنگ اخیر)
  * کلید تنظیمات یادآوری: tilo_martell_notif_prefs
@@ -22,7 +22,7 @@
     const MAX_CUSTOM_COLORS = 12;
 
     const WEEKDAYS_FA = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
-    const WEEKDAYS_SHORT_FA = ['ش', '۱ش', '۲ش', '۳ش', '۴ش', '۵ش', 'ج'];
+    const WEEKDAYS_SHORT_FA = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
     const WEEKDAY_KEYS = ['sat', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri'];
     const WHEEL_HOURS = Array.from({ length: 24 }, (_, i) => i);
     const WHEEL_MINUTES = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
@@ -467,7 +467,15 @@
 
     async function dispatchBrowserNotification(title, body, tag = 'tilo-martell-rem') {
         if (getNotifPermissionState() !== 'granted') return false;
-        const options = { body, tag, dir: 'rtl', lang: 'fa', renotify: true };
+        const options = {
+            body: body || '',
+            tag: tag || 'tilo-martell-rem',
+            dir: 'rtl',
+            lang: 'fa',
+            renotify: true,
+            requireInteraction: false,
+            silent: false
+        };
         try {
             if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistration === 'function') {
                 const reg = await navigator.serviceWorker.getRegistration();
@@ -574,7 +582,7 @@
         const currentBlk = todayTimed.find(b => b.start <= nowMins && nowMins < b.end) || null;
 
         // ۱) اعلان لحظه شروع بلوک
-        const startingNow = todayTimed.find(b => nowMins >= b.start && nowMins <= b.start + 1);
+        const startingNow = todayTimed.find(b => nowMins >= b.start && nowMins <= b.start + 2);
         if (startingNow) {
             const startKey = `${todayISO}|${startingNow.id}|start|${startingNow.start}`;
             if (!sentNotifKeys.has(startKey)) {
@@ -1449,10 +1457,10 @@
             .tltb-topbar {
                 background: var(--m-surface);
                 border-bottom: 1px solid var(--m-border);
-                padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 8px 12px;
+                padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 6px 12px;
                 display: flex;
                 flex-direction: column;
-                gap: 8px;
+                gap: 6px;
                 flex-shrink: 0;
             }
             .tltb-top-row {
@@ -1464,8 +1472,9 @@
             }
             .tltb-date-title {
                 margin: 0;
-                font-size: 15.5px;
-                font-weight: 800;
+                font-size: 16px;
+                font-weight: 700;
+                letter-spacing: -0.01em;
                 color: var(--m-text);
                 white-space: nowrap;
                 overflow: hidden;
@@ -1729,14 +1738,15 @@
             .tltb-block-card {
                 display: flex;
                 align-items: center;
-                border-radius: 11px;
-                border: 1px solid var(--m-border);
-                border-right-width: 4px;
+                border-radius: 10px;
+                border: none;
+                border-right: 4px solid transparent;
                 overflow: hidden;
                 cursor: pointer;
                 touch-action: manipulation;
-                min-height: 48px;
-                transition: transform 150ms var(--m-ease), opacity 180ms var(--m-ease);
+                min-height: 50px;
+                box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+                transition: transform 140ms var(--m-ease), opacity 160ms var(--m-ease);
             }
             .tltb-block-card:active { transform: scale(0.985); }
             .tltb-block-card.is-done { opacity: 0.52; }
@@ -1883,11 +1893,12 @@
                 flex-shrink: 0;
             }
             .tltb-add-cta {
-                width: 100%; max-width: 520px; min-height: 46px; background: var(--m-accent-solid);
-                color: #ffffff; border: none; border-radius: 12px; padding: 10px 16px;
-                font-size: 14px; font-weight: 800; cursor: pointer; display: inline-flex;
+                width: 100%; max-width: 520px; min-height: 48px; background: var(--m-accent-solid);
+                color: #ffffff; border: none; border-radius: 24px; padding: 10px 18px;
+                font-size: 14px; font-weight: 700; cursor: pointer; display: inline-flex;
                 align-items: center; justify-content: center; gap: 7px; touch-action: manipulation;
-                transition: transform 150ms var(--m-ease);
+                box-shadow: 0 2px 10px rgba(0,0,0,0.16);
+                transition: transform 140ms var(--m-ease);
             }
             .tltb-add-cta:active { transform: scale(0.97); }
             .tltb-add-cta:disabled { opacity: 0.55; }
@@ -2218,6 +2229,33 @@
                 max-width: 92vw;
                 text-align: center;
                 display: block !important;
+            }
+
+            
+            /* Google-like dense list spacing */
+            .tltb-block-list { gap: 5px !important; }
+            .tltb-scroll-area { padding: 8px 12px 20px 12px !important; }
+            .tltb-nownext-bar {
+                padding: 8px 12px !important;
+                background: var(--m-surface) !important;
+            }
+            .tltb-summary-bar { padding: 5px 12px !important; }
+            .tltb-blk-time { font-size: 11px !important; font-weight: 700 !important; opacity: 0.85; }
+            .tltb-notif-card {
+                gap: 12px !important;
+                padding: 14px !important;
+                border-radius: 16px !important;
+            }
+            .tltb-sheet {
+                border-radius: 20px 20px 0 0 !important;
+            }
+            .tltb-btn.is-primary {
+                font-weight: 700 !important;
+            }
+            /* remove artificial glow/noise */
+            .tltb-block-card.is-done { opacity: 0.5 !important; }
+            .tltb-day-pill.selected {
+                box-shadow: none !important;
             }
 
             @media (prefers-reduced-motion: reduce) {
@@ -3949,6 +3987,7 @@
             uiState.isOpen = true;
             uiState.toolsOpen = false;
             uiState.sheetOpen = false;
+            try { document.body.classList.add('tltb-planner-open'); } catch (_) {}
         }
         renderOverlay();
     }
@@ -3960,6 +3999,7 @@
         uiState.toolsOpen = false;
         renderOverlay();
         unlockBackgroundScroll();
+        try { document.body.classList.remove('tltb-planner-open'); } catch (_) {}
     }
 
     function togglePlanner() {
@@ -3977,6 +4017,12 @@
 
     function mountLauncher() {
         injectStyles();
+        if (!document.getElementById('tltb-fab-hide-style')) {
+            const s = document.createElement('style');
+            s.id = 'tltb-fab-hide-style';
+            s.textContent = 'body.tltb-planner-open #tn2-fab,body.tltb-planner-open #tilo-martell-launcher,body.tltb-planner-open #tltb-floating-launcher,body.tltb-planner-open #tltb-launcher-btn,body.tltb-planner-open nav.soft-card{display:none!important;pointer-events:none!important}';
+            document.head.appendChild(s);
+        }
 
         if (document.getElementById('tilo-martell-launcher')) {
             const oldFloat = document.getElementById('tltb-floating-launcher');
@@ -4052,8 +4098,16 @@
 
     // بررسی یادآوری قبل از شروع و لحظه شروع هر ۳۰ ثانیه
     setInterval(() => {
+        if (uiState.notifPrefs.enabled && !document.hidden) checkUpcomingNotifications();
+    }, 15000);
+
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && uiState.notifPrefs.enabled) checkUpcomingNotifications();
+    });
+
+    window.addEventListener('focus', () => {
         if (uiState.notifPrefs.enabled) checkUpcomingNotifications();
-    }, 30000);
+    });
 
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape' && uiState.isOpen) {
