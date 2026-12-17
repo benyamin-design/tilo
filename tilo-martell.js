@@ -1,5 +1,5 @@
 /**
- * tilo | ماژول تایم‌بلاک زندگی (Google Calendar Mobile Day Grid + Agenda + Week — v47)
+ * tilo | ماژول تایم‌بلاک زندگی (Google Calendar Mobile Day Grid + Agenda + Week — v49 · launcher bind fix)
  * کلید اصلی (مقدس، بدون تغییر): tilo_martell_planner
  * کلید بکاپ خودکار: tilo_martell_planner_ai_backup
  * کلید رنگ‌های سفارشی اخیر: tilo_martell_custom_colors (حداکثر ۱۲ رنگ)
@@ -3670,9 +3670,20 @@
             document.head.appendChild(s);
         }
 
-        if (document.getElementById('tilo-martell-launcher')) {
+        // دکمه launcher داخل index.html ساخته می‌شود؛ حتماً open را به آن وصل کن
+        const existingLauncher = document.getElementById('tilo-martell-launcher');
+        if (existingLauncher) {
             const oldFloat = document.getElementById('tltb-floating-launcher');
             if (oldFloat) oldFloat.remove();
+            if (!existingLauncher.dataset.tiloBound) {
+                existingLauncher.dataset.tiloBound = '1';
+                existingLauncher.addEventListener('click', function (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    openPlanner();
+                });
+            }
+            // API عمومی را زود در دسترس بگذار (برای openMartell در index)
             return;
         }
 
