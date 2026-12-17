@@ -1,5 +1,5 @@
 /**
- * tilo | ماژول تایم‌بلاک زندگی (سبک Google Calendar موبایل + time-block حرفه‌ای — v43 · UI clean + no notif)
+ * tilo | ماژول تایم‌بلاک زندگی (سبک Google Calendar موبایل + time-block حرفه‌ای — v45 · solid Google blocks + overlap)
  * کلید اصلی (بدون تغییر): tilo_martell_planner
  * کلید رنگ‌های سفارشی: tilo_martell_custom_colors (حداکثر ۱۲ رنگ اخیر)
  * کلید تنظیمات یادآوری: tilo_martell_notif_prefs
@@ -1692,7 +1692,147 @@
                 gap: 6px;
                 padding: 4px 0 8px;
             }
-            .tltb-ev {
+            
+            /* ===== Google Calendar–style day grid (v45) ===== */
+            .tltb-gcal-day {
+                position: relative;
+                display: grid;
+                grid-template-columns: 48px minmax(0, 1fr);
+                direction: ltr;
+                margin: 2px 0 16px;
+                user-select: none;
+            }
+            .tltb-gcal-axis { position: relative; height: 100%; }
+            .tltb-gcal-hour {
+                position: absolute;
+                right: 4px;
+                transform: translateY(-50%);
+                font-size: 10px;
+                font-weight: 500;
+                letter-spacing: 0.01em;
+                color: var(--m-muted);
+                font-variant-numeric: tabular-nums;
+                white-space: nowrap;
+                direction: ltr;
+                opacity: 0.9;
+            }
+            .tltb-gcal-hour-spacer { display: none; }
+            .tltb-gcal-canvas {
+                position: relative;
+                height: 100%;
+                border-inline-start: 1px solid color-mix(in srgb, var(--m-border) 80%, transparent);
+            }
+            .tltb-gcal-gridline {
+                position: absolute;
+                left: 0; right: 0;
+                height: 1px;
+                background: color-mix(in srgb, var(--m-border) 90%, transparent);
+                pointer-events: none;
+                z-index: 0;
+            }
+            .tltb-gcal-gridline.is-half {
+                height: 0;
+                background: transparent;
+                border-top: 1px dashed color-mix(in srgb, var(--m-border) 55%, transparent);
+                opacity: 0.7;
+            }
+            .tltb-gcal-hit {
+                position: absolute;
+                left: 0; right: 0;
+                border: none;
+                background: transparent;
+                padding: 0;
+                margin: 0;
+                z-index: 1;
+                cursor: pointer;
+            }
+            .tltb-gcal-hit:active {
+                background: color-mix(in srgb, var(--m-accent) 12%, transparent);
+            }
+            .tltb-gcal-event {
+                position: absolute;
+                z-index: 3;
+                border: none;
+                border-radius: 8px;
+                padding: 3px 7px 4px;
+                text-align: start;
+                direction: rtl;
+                overflow: hidden;
+                cursor: pointer;
+                box-sizing: border-box;
+                box-shadow: none;
+                display: flex;
+                flex-direction: column;
+                align-items: stretch;
+                justify-content: flex-start;
+                gap: 0;
+                -webkit-tap-highlight-color: transparent;
+            }
+            .tltb-gcal-event:active {
+                filter: brightness(1.06);
+            }
+            .tltb-gcal-event.is-done {
+                opacity: 0.42;
+                filter: grayscale(0.25);
+            }
+            .tltb-gcal-event.is-rock {
+                box-shadow: inset 0 0 0 2px rgba(255, 213, 79, 0.55);
+            }
+            .tltb-gcal-event-title {
+                font-size: 12px;
+                font-weight: 700;
+                line-height: 1.25;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .tltb-gcal-event-time {
+                font-size: 10px;
+                font-weight: 600;
+                opacity: 0.92;
+                direction: ltr;
+                unicode-bidi: isolate;
+                margin-top: 1px;
+            }
+            .tltb-gcal-event-dur {
+                font-size: 10px;
+                font-weight: 600;
+                opacity: 0.8;
+                margin-top: 1px;
+            }
+            .tltb-gcal-now {
+                position: absolute;
+                left: 0; right: 0;
+                height: 2px;
+                background: #f28b82;
+                z-index: 6;
+                pointer-events: none;
+            }
+            .tltb-gcal-now-dot {
+                position: absolute;
+                right: -5px;
+                top: -5px;
+                width: 12px;
+                height: 12px;
+                border-radius: 50%;
+                background: #f28b82;
+                display: block;
+            }
+            body.tilo-theme-night .tltb-gcal-canvas {
+                border-inline-start-color: rgba(255,255,255,0.08);
+            }
+            body.tilo-theme-night .tltb-gcal-gridline {
+                background: rgba(255,255,255,0.07);
+            }
+            body.tilo-theme-night .tltb-gcal-gridline.is-half {
+                border-top-color: rgba(255,255,255,0.05);
+            }
+            body.tilo-theme-day .tltb-gcal-event {
+                box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+            }
+
+            @media (prefers-reduced-motion: reduce)
+.tltb-ev {
                 display: grid;
                 grid-template-columns: 40px minmax(0, 1fr) 44px;
                 align-items: center;
@@ -2546,7 +2686,7 @@
 
         const viewLabel = uiState.viewMode === 'week'
             ? 'نمای روز'
-            : (uiState.daySubView === 'list' ? 'محور ساعتی' : 'نمای لیست');
+            : (uiState.daySubView === 'list' ? 'روز' : 'دستورکار');
 
         return `
             <div class="tltb-summary-bar">
@@ -2738,88 +2878,155 @@
         return html;
     }
 
+    function computeOverlapLayout(timed) {
+        /* مثل گوگل: رویدادهای هم‌زمان در ستون‌های کنار هم */
+        const items = timed.map((b, idx) => ({
+            b,
+            idx,
+            start: b.start,
+            end: b.end,
+            col: 0,
+            cols: 1
+        }));
+        items.sort((a, c) => a.start - c.start || a.end - c.end);
+
+        const active = [];
+        items.forEach(item => {
+            for (let i = active.length - 1; i >= 0; i--) {
+                if (active[i].end <= item.start) active.splice(i, 1);
+            }
+            const used = new Set(active.map(x => x.col));
+            let col = 0;
+            while (used.has(col)) col++;
+            item.col = col;
+            active.push(item);
+            const groupCols = Math.max(1, active.length, ...active.map(x => x.col + 1));
+            active.forEach(x => { x.cols = Math.max(x.cols || 1, groupCols); });
+            item.cols = groupCols;
+        });
+
+        // pass 2: expand cols across overlapping cluster
+        items.forEach(item => {
+            const cluster = items.filter(o => o.start < item.end && o.end > item.start);
+            const maxCol = Math.max(...cluster.map(o => o.col)) + 1;
+            cluster.forEach(o => { o.cols = Math.max(o.cols, maxCol); });
+        });
+        return items;
+    }
+
+    function gcalTextColor(hex) {
+        const safe = normalizeHex6(hex || '#39a06a');
+        const { r, g, b } = hexToRgb(safe);
+        const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        return lum > 0.62 ? '#1a1c1e' : '#ffffff';
+    }
+
     function renderHourlyTimeline(dayBlocks) {
-        const timed = dayBlocks.filter(b => b.start !== null && b.end !== null);
+        const timed = dayBlocks
+            .filter(b => b.start !== null && b.end !== null && b.end > b.start)
+            .slice()
+            .sort((a, b) => a.start - b.start);
         const untimed = dayBlocks.filter(b => b.start === null || b.end === null);
         const isToday = uiState.selectedDate === getTehranTodayISO();
         const nowMins = getTehranNowMinutes();
 
         if (!timed.length && !untimed.length) return renderEmptyDayState();
 
-        let html = '<div class="tltb-timeline">';
-        let prevEnd = null;
-        let nowRendered = false;
+        // ارتفاع ثابت هر ساعت مثل گوگل (~64px)
+        const HOUR_H = 64;
+        const PX_PER_MIN = HOUR_H / 60;
+        const MIN_EVENT_H = 22;
 
-        timed.forEach((b, i) => {
-            if (prevEnd !== null && b.start > prevEnd) {
-                const gapMins = b.start - prevEnd;
-                const nowInGap = isToday && !nowRendered && nowMins > prevEnd && nowMins < b.start;
-                if (gapMins >= 20) {
-                    const gapPct = nowInGap ? ((nowMins - prevEnd) / gapMins) * 100 : 0;
-                    if (nowInGap) nowRendered = true;
-                    html += `
-                        <div class="tltb-tl-row">
-                            <div class="tltb-tl-axis">
-                                <span class="tltb-tl-hour">${minutesToHHMM(prevEnd)}</span>
-                                <span class="tltb-tl-rail"></span>
-                            </div>
-                            <div class="tltb-tl-host">
-                                <button type="button" class="tltb-free-slot" data-add-at-slot="${prevEnd}:${b.start}">
-                                    <span>${formatDurationFa(gapMins)} آزاد</span>
-                                    <span>+ افزودن</span>
-                                </button>
-                                ${nowInGap ? renderNowOverlayHtml(gapPct, nowMins) : ''}
-                            </div>
-                        </div>
-                    `;
-                } else if (nowInGap) {
-                    nowRendered = true;
-                    html += `<div class="tltb-now-line"><span class="tltb-now-dot"></span><span class="tltb-num">${minutesToHHMM(nowMins)}</span></div>`;
-                }
-            }
+        let rangeStart = 5 * 60;
+        let rangeEnd = 23 * 60;
+        if (timed.length) {
+            rangeStart = Math.max(0, Math.min(rangeStart, Math.floor(timed[0].start / 60) * 60));
+            rangeEnd = Math.min(24 * 60, Math.max(rangeEnd, Math.ceil(timed[timed.length - 1].end / 60) * 60));
+        }
+        if (isToday) {
+            rangeStart = Math.min(rangeStart, Math.max(0, Math.floor(nowMins / 60) * 60));
+            rangeEnd = Math.max(rangeEnd, Math.min(24 * 60, Math.ceil((nowMins + 60) / 60) * 60));
+        }
+        // حداقل بازه ۸ ساعت برای حس «تقویم»
+        if (rangeEnd - rangeStart < 8 * 60) {
+            rangeEnd = Math.min(24 * 60, rangeStart + 8 * 60);
+        }
 
-            if (isToday && !nowRendered && nowMins < b.start) {
-                nowRendered = true;
-                html += `<div class="tltb-now-line"><span class="tltb-now-dot"></span><span class="tltb-num">${minutesToHHMM(nowMins)}</span></div>`;
-            }
+        const totalMins = rangeEnd - rangeStart;
+        const totalH = Math.round(totalMins * PX_PER_MIN);
 
-            const nowInside = isToday && !nowRendered && nowMins >= b.start && nowMins <= b.end;
-            let insidePct = 50;
-            if (nowInside) {
-                nowRendered = true;
-                insidePct = ((nowMins - b.start) / Math.max(1, b.end - b.start)) * 100;
-            }
+        let hoursHtml = '';
+        for (let m = rangeStart; m < rangeEnd; m += 60) {
+            const top = (m - rangeStart) * PX_PER_MIN;
+            hoursHtml += `<div class="tltb-gcal-hour" style="top:${top}px"><span class="tltb-num">${minutesToHHMM(m)}</span></div>`;
+            hoursHtml += `<div class="tltb-gcal-gridline" style="top:${top}px"></div>`;
+            hoursHtml += `<div class="tltb-gcal-gridline is-half" style="top:${top + HOUR_H / 2}px"></div>`;
+        }
 
-            html += `
-                <div class="tltb-tl-row">
-                    <div class="tltb-tl-axis">
-                        <span class="tltb-tl-hour">${minutesToHHMM(b.start)}</span>
-                        ${i < timed.length - 1 ? '<span class="tltb-tl-rail"></span>' : ''}
-                    </div>
-                    <div class="tltb-tl-host">
-                        ${renderBlockCard(b)}
-                        ${nowInside ? renderNowOverlayHtml(insidePct, nowMins) : ''}
-                    </div>
-                </div>
+        const layout = computeOverlapLayout(timed);
+        let eventsHtml = '';
+        layout.forEach(item => {
+            const b = item.b;
+            const top = (b.start - rangeStart) * PX_PER_MIN + 1;
+            const height = Math.max(MIN_EVENT_H, (b.end - b.start) * PX_PER_MIN - 3);
+            const cols = Math.max(1, item.cols);
+            const col = item.col;
+            const widthPct = 100 / cols;
+            const leftPct = col * widthPct;
+            const color = normalizeHex6(b.color || '#39a06a');
+            const fg = gcalTextColor(color);
+            const mins = b.end - b.start;
+            const showTime = height >= 36;
+            const showDur = height >= 52;
+
+            eventsHtml += `
+                <button type="button"
+                    class="tltb-gcal-event ${b.done ? 'is-done' : ''} ${b.isDomino ? 'is-rock' : ''}"
+                    data-edit-block="${b.id}"
+                    style="top:${top}px;height:${height}px;left:calc(${leftPct}% + 3px);width:calc(${widthPct}% - 6px);background:${color};color:${fg};">
+                    <span class="tltb-gcal-event-title">${escapeHtml(b.title || 'بدون عنوان')}</span>
+                    ${showTime ? `<span class="tltb-gcal-event-time tltb-num">${minutesToHHMM(b.start)} – ${minutesToHHMM(b.end)}</span>` : ''}
+                    ${showDur ? `<span class="tltb-gcal-event-dur">${mins} دقیقه</span>` : ''}
+                </button>
             `;
-            prevEnd = Math.max(prevEnd ?? 0, b.end);
         });
 
-        if (isToday && !nowRendered) {
-            html += `<div class="tltb-now-line"><span class="tltb-now-dot"></span><span class="tltb-num">${minutesToHHMM(nowMins)}</span></div>`;
+        let nowHtml = '';
+        if (isToday && nowMins >= rangeStart && nowMins <= rangeEnd) {
+            const top = (nowMins - rangeStart) * PX_PER_MIN;
+            nowHtml = `<div class="tltb-gcal-now" style="top:${top}px"><i class="tltb-gcal-now-dot"></i></div>`;
         }
-        html += '</div>';
+
+        // تپ روی فضای خالی → افزودن در آن ساعت
+        let hitHtml = '';
+        for (let m = rangeStart; m < rangeEnd; m += 30) {
+            const top = (m - rangeStart) * PX_PER_MIN;
+            hitHtml += `<button type="button" class="tltb-gcal-hit" style="top:${top}px;height:${30 * PX_PER_MIN}px" data-add-at-slot="${m}:${m + 60}" aria-label="افزودن"></button>`;
+        }
+
+        let html = `
+            <div class="tltb-gcal-day" style="height:${totalH}px">
+                <div class="tltb-gcal-axis">${hoursHtml}</div>
+                <div class="tltb-gcal-canvas">
+                    ${hoursHtml.replace(/tltb-gcal-hour/g, 'tltb-gcal-hour-spacer').replace(/<span[\s\S]*?<\/span>/g, '')}
+                    ${hitHtml}
+                    ${eventsHtml}
+                    ${nowHtml}
+                </div>
+            </div>
+        `;
 
         if (untimed.length) {
             html += `
-                <div style="margin-top:10px;">
-                    <div class="tltb-section-kicker">بدون ساعت مشخص</div>
+                <div style="margin-top:12px;padding:0 2px;">
+                    <div class="tltb-section-kicker">بدون ساعت</div>
                     <div class="tltb-block-list">${untimed.map(renderBlockCard).join('')}</div>
                 </div>
             `;
         }
         return html;
     }
+
 
     function renderDayView(dayBlocks) {
         if (!dayBlocks.length) return renderEmptyDayState();
@@ -3231,8 +3438,8 @@
                         </div>
 
                         <div class="tltb-seg-control" aria-label="نوع نما">
-                            <button type="button" class="tltb-seg-item ${uiState.viewMode === 'day' && uiState.daySubView === 'list' ? 'active' : ''}" data-set-view="day:list">لیست</button>
-                            <button type="button" class="tltb-seg-item ${uiState.viewMode === 'day' && uiState.daySubView === 'timeline' ? 'active' : ''}" data-set-view="day:timeline">ساعتی</button>
+                            <button type="button" class="tltb-seg-item ${uiState.viewMode === 'day' && uiState.daySubView === 'list' ? 'active' : ''}" data-set-view="day:list">دستورکار</button>
+                            <button type="button" class="tltb-seg-item ${uiState.viewMode === 'day' && uiState.daySubView === 'timeline' ? 'active' : ''}" data-set-view="day:timeline">روز</button>
                             <button type="button" class="tltb-seg-item ${uiState.viewMode === 'week' ? 'active' : ''}" data-set-view="week:list">هفته</button>
                         </div>
 
