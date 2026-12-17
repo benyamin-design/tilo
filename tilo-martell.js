@@ -1,2064 +1,4 @@
-/**
- * tilo | ماژول تایم‌بلاک زندگی (سبک دن مارتل)
- * کلید ذخیره‌سازی: tilo_martell_planner
- * منطقه زمانی مرجع: Asia/Tehran | شروع هفته: شنبه
- */
-(function () {
-    'use strict';
-
-    if (window.__TILO_LIFE_TIMEBLOCK_LOADED__) return;
-    window.__TILO_LIFE_TIMEBLOCK_LOADED__ = true;
-
-    const STORAGE_KEY = 'tilo_martell_planner';
-    const BACKUP_KEY = 'tilo_martell_planner_ai_backup';
-    const TILO_PARTS_KEY = 'sp_pro_parts';
-    const TILO_NOTES_KEY = 'tilo_notes';
-    const SCHEMA_VERSION = 2;
-
-    const WEEKDAYS_FA = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
-    const WEEKDAY_KEYS = ['sat', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri'];
-    const WHEEL_HOURS = Array.from({ length: 24 }, (_, i) => i);
-    const WHEEL_MINUTES = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
-    const WHEEL_ITEM_HEIGHT = 36;
-    const QUICK_START_PRESETS = [
-        { label: '05:00', h: 5, m: 0 },
-        { label: '06:30', h: 6, m: 30 },
-        { label: '14:30', h: 14, m: 30 },
-        { label: '16:00', h: 16, m: 0 },
-        { label: '21:00', h: 21, m: 0 }
-    ];
-
-    const COLOR_PRESETS = [
-        '#10b981',
-        '#14b8a6',
-        '#38bdf8',
-        '#6366f1',
-        '#f59e0b',
-        '#f43f5e',
-        '#a855f7',
-        '#64748b'
-    ];
-
-    const CATEGORIES = {
-        deep: {
-            id: 'deep',
-            label: 'کار عمیق / تخصصی',
-            short: 'عمیق',
-            icon: '🎯',
-            studyRelevant: true,
-            defaultColor: '#10b981',
-            palette: ['#10b981', '#059669', '#14b8a6', '#34d399']
-        },
-        general: {
-            id: 'general',
-            label: 'نیمه‌عمیق / عمومی',
-            short: 'عمومی',
-            icon: '📘',
-            studyRelevant: true,
-            defaultColor: '#38bdf8',
-            palette: ['#38bdf8', '#6366f1', '#60a5fa', '#818cf8']
-        },
-        recovery: {
-            id: 'recovery',
-            label: 'ریکاوری و استراحت',
-            short: 'استراحت',
-            icon: '☕',
-            studyRelevant: false,
-            defaultColor: '#64748b',
-            palette: ['#64748b']
-        },
-        growth: {
-            id: 'growth',
-            label: 'رشد فردی',
-            short: 'رشد فردی',
-            icon: '🌱',
-            studyRelevant: true,
-            defaultColor: '#f59e0b',
-            palette: ['#f59e0b', '#eab308', '#d97706']
-        },
-        health: {
-            id: 'health',
-            label: 'ورزش و سلامت',
-            short: 'سلامت',
-            icon: '💪',
-            studyRelevant: false,
-            defaultColor: '#f43f5e',
-            palette: ['#f43f5e', '#fb7185', '#ec4899']
-        }
-    };
-
-    /* ==================== ابزارهای رنگ، تاریخ و زمان (۲۴ ساعته انگلیسی) ==================== */
-
-    function hexToRgba(hex, alpha = 0.1) {
-        const clean = String(hex || '#10b981').replace('#', '').trim();
-        let r = 16, g = 185, b = 129;
-        if (clean.length === 3) {
-            r = parseInt(clean[0] + clean[0], 16);
-            g = parseInt(clean[1] + clean[1], 16);
-            b = parseInt(clean[2] + clean[2], 16);
-        } else if (clean.length >= 6) {
-            r = parseInt(clean.slice(0, 2), 16);
-            g = parseInt(clean.slice(2, 4), 16);
-            b = parseInt(clean.slice(4, 6), 16);
-        }
-        if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) {
-            return `rgba(16, 185, 129, ${alpha})`;
-        }
-        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-    }
-
-    function isValidHex(color) {
-        return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(String(color || '').trim());
-    }
-
-    function normalizeHex6(color) {
-        const c = String(color || '').trim();
-        if (/^#[0-9a-fA-F]{6}$/.test(c)) return c.toLowerCase();
-        if (/^#[0-9a-fA-F]{3}$/.test(c)) {
-            return `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}`.toLowerCase();
-        }
-        return '#10b981';
-    }
-
-    function toEnDigits(str) {
-        return String(str ?? '')
-            .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
-            .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
-    }
-
-    function pad2(n) {
-        return String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0');
-    }
-
-    function getTehranTodayISO() {
-        try {
-            return toEnDigits(new Intl.DateTimeFormat('en-CA', {
-                timeZone: 'Asia/Tehran',
-                year: 'numeric',
-                month: '2-digit',
-                day: '2-digit'
-            }).format(new Date()));
-        } catch (_) {
-            const d = new Date();
-            return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-        }
-    }
-
-    function getTehranNowMinutes() {
-        try {
-            const parts = new Intl.DateTimeFormat('en-GB', {
-                timeZone: 'Asia/Tehran',
-                hour: '2-digit',
-                minute: '2-digit',
-                hour12: false
-            }).formatToParts(new Date());
-            const h = Number(parts.find(p => p.type === 'hour')?.value || 0);
-            const m = Number(parts.find(p => p.type === 'minute')?.value || 0);
-            return h * 60 + m;
-        } catch (_) {
-            const d = new Date();
-            return d.getHours() * 60 + d.getMinutes();
-        }
-    }
-
-    function parseISOToUTCNoon(iso) {
-        const [y, m, d] = String(iso || getTehranTodayISO()).split('-').map(Number);
-        return new Date(Date.UTC(y, (m || 1) - 1, d || 1, 12, 0, 0));
-    }
-
-    function addDaysISO(iso, deltaDays) {
-        const dt = parseISOToUTCNoon(iso);
-        dt.setUTCDate(dt.getUTCDate() + deltaDays);
-        const y = dt.getUTCFullYear();
-        const m = pad2(dt.getUTCMonth() + 1);
-        const d = pad2(dt.getUTCDate());
-        return `${y}-${m}-${d}`;
-    }
-
-    function getSaturdayOfWeekISO(iso) {
-        const dt = parseISOToUTCNoon(iso);
-        const jsDay = dt.getUTCDay();
-        const offsetFromSaturday = (jsDay + 1) % 7;
-        return addDaysISO(iso, -offsetFromSaturday);
-    }
-
-    function getPersianDateInfo(iso) {
-        try {
-            const dt = parseISOToUTCNoon(iso);
-            const weekday = new Intl.DateTimeFormat('fa-IR', {
-                timeZone: 'Asia/Tehran',
-                weekday: 'long'
-            }).format(dt);
-            const dayNum = toEnDigits(new Intl.DateTimeFormat('fa-IR', {
-                timeZone: 'Asia/Tehran',
-                day: 'numeric'
-            }).format(dt));
-            const monthName = new Intl.DateTimeFormat('fa-IR', {
-                timeZone: 'Asia/Tehran',
-                month: 'long'
-            }).format(dt);
-            const fullDate = toEnDigits(new Intl.DateTimeFormat('fa-IR', {
-                timeZone: 'Asia/Tehran',
-                year: 'numeric',
-                month: 'long',
-                day: 'numeric'
-            }).format(dt));
-            return { weekday, dayNum, monthName, fullDate, shortDate: `${dayNum} ${monthName}` };
-        } catch (_) {
-            return { weekday: 'روز', dayNum: '', monthName: '', fullDate: iso, shortDate: iso };
-        }
-    }
-
-    function minutesToHHMM(mins) {
-        if (mins === null || mins === undefined || Number.isNaN(Number(mins))) return '';
-        const clamped = Math.max(0, Math.min(1440, Math.round(Number(mins))));
-        const h = Math.floor(clamped / 60);
-        const m = clamped % 60;
-        return `${pad2(h)}:${pad2(m)}`;
-    }
-
-    function minutesToWheelParts(mins) {
-        const clamped = Math.max(0, Math.min(1435, Math.round(Number(mins) || 0)));
-        const h = Math.min(23, Math.floor(clamped / 60));
-        const rawM = clamped % 60;
-        const m = Math.min(55, Math.round(rawM / 5) * 5);
-        return { h, m };
-    }
-
-    /**
-     * فقط مخصوص پارس متن برنامه (پیست آفلاین)؛ هیچ تبدیل خودکار صبح به عصر انجام نمی‌دهد.
-     */
-    function parseTextTimeToMinutes(input) {
-        const raw = toEnDigits(String(input || '')).trim().replace(/[٫.,،]/g, ':');
-        if (!raw) return null;
-
-        let h = null;
-        let m = 0;
-
-        if (/^\d{1,2}:\d{2}$/.test(raw)) {
-            const [hStr, mStr] = raw.split(':');
-            h = parseInt(hStr, 10);
-            m = parseInt(mStr, 10);
-        } else if (/^\d{1,2}$/.test(raw)) {
-            h = parseInt(raw, 10);
-            m = 0;
-        } else {
-            return null;
-        }
-
-        if (Number.isNaN(h) || Number.isNaN(m) || h < 0 || h > 24 || m < 0 || m > 59) return null;
-        if (h === 24 && m > 0) return null;
-        return Math.min(1440, h * 60 + m);
-    }
-
-    function formatDurationEn(mins) {
-        const m = Math.max(0, Math.round(Number(mins) || 0));
-        if (m === 0) return '0 دقیقه';
-        const h = Math.floor(m / 60);
-        const rem = m % 60;
-        if (h > 0 && rem > 0) return `${h} ساعت و ${rem} دقیقه`;
-        if (h > 0) return `${h} ساعت`;
-        return `${rem} دقیقه`;
-    }
-
-    function formatShortDurationEn(mins) {
-        const m = Math.max(0, Math.round(Number(mins) || 0));
-        if (m === 0) return '0m';
-        const h = Math.floor(m / 60);
-        const rem = m % 60;
-        if (h > 0 && rem > 0) return `${h}h ${rem}m`;
-        if (h > 0) return `${h}h`;
-        return `${rem}m`;
-    }
-
-    function generateId(prefix = 'blk') {
-        return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    }
-
-    /* ==================== مدیریت داده و ایمنی localStorage ==================== */
-
-    function normalizeBlock(raw, index = 0) {
-        const catKey = CATEGORIES[raw?.category] ? raw.category : 'deep';
-        const catObj = CATEGORIES[catKey];
-        let start = raw?.start !== null && raw?.start !== undefined && raw?.start !== '' ? Number(raw.start) : null;
-        let end = raw?.end !== null && raw?.end !== undefined && raw?.end !== '' ? Number(raw.end) : null;
-
-        if (start !== null && (Number.isNaN(start) || start < 0 || start > 1440)) start = null;
-        if (end !== null && (Number.isNaN(end) || end < 0 || end > 1440)) end = null;
-        if (start !== null && end !== null && end <= start) {
-            end = Math.min(1440, start + 30);
-        }
-        if (start === null || end === null) {
-            start = null;
-            end = null;
-        }
-
-        const color = isValidHex(raw?.color)
-            ? normalizeHex6(raw.color)
-            : catObj.palette[index % catObj.palette.length];
-
-        return {
-            id: String(raw?.id || generateId('blk')),
-            date: /^\d{4}-\d{2}-\d{2}$/.test(String(raw?.date || '')) ? raw.date : getTehranTodayISO(),
-            title: String(raw?.title || 'بدون عنوان').trim(),
-            note: String(raw?.note || '').trim(),
-            category: catKey,
-            color,
-            start,
-            end,
-            done: Boolean(raw?.done),
-            domino: Boolean(raw?.domino)
-        };
-    }
-
-    function enforceSingleDominoPerDay(blocks, preferredDominoId = null) {
-        const seenDates = new Set();
-        if (preferredDominoId) {
-            const target = blocks.find(b => b.id === preferredDominoId && b.domino);
-            if (target) {
-                seenDates.add(target.date);
-                blocks.forEach(b => {
-                    if (b.date === target.date && b.id !== target.id) b.domino = false;
-                });
-            }
-        }
-        blocks.forEach(b => {
-            if (!b.domino) return;
-            if (seenDates.has(b.date)) {
-                b.domino = false;
-            } else {
-                seenDates.add(b.date);
-            }
-        });
-        return blocks;
-    }
-
-    function normalizeStore(raw) {
-        let parsed = raw;
-        if (typeof raw === 'string') {
-            try { parsed = JSON.parse(raw); } catch (_) { parsed = null; }
-        }
-        if (Array.isArray(parsed)) {
-            parsed = { blocks: parsed };
-        }
-        if (!parsed || typeof parsed !== 'object') {
-            parsed = {};
-        }
-
-        const blocks = Array.isArray(parsed.blocks)
-            ? enforceSingleDominoPerDay(parsed.blocks.map((b, i) => normalizeBlock(b, i)))
-            : [];
-        const trash = Array.isArray(parsed.trash)
-            ? parsed.trash.map((b, i) => normalizeBlock(b, i))
-            : [];
-        const finalized = parsed.finalized && typeof parsed.finalized === 'object' && !Array.isArray(parsed.finalized)
-            ? parsed.finalized
-            : {};
-
-        return {
-            version: SCHEMA_VERSION,
-            updatedAt: Number(parsed.updatedAt) || Date.now(),
-            blocks,
-            trash,
-            finalized
-        };
-    }
-
-    function loadStore() {
-        try {
-            const raw = localStorage.getItem(STORAGE_KEY);
-            return normalizeStore(raw);
-        } catch (_) {
-            return normalizeStore(null);
-        }
-    }
-
-    function createAutoBackup() {
-        try {
-            const current = localStorage.getItem(STORAGE_KEY);
-            if (current) {
-                localStorage.setItem(BACKUP_KEY, current);
-            }
-        } catch (_) {}
-    }
-
-    function saveStore(store, options = { backup: false }) {
-        try {
-            if (options.backup) createAutoBackup();
-            const normalized = normalizeStore(store);
-            normalized.updatedAt = Date.now();
-            const serialized = JSON.stringify(normalized);
-            localStorage.setItem(STORAGE_KEY, serialized);
-
-            try {
-                window.dispatchEvent(new CustomEvent('tilo:planner-updated', { detail: normalized }));
-                window.dispatchEvent(new StorageEvent('storage', {
-                    key: STORAGE_KEY,
-                    newValue: serialized
-                }));
-            } catch (_) {}
-
-            return normalized;
-        } catch (err) {
-            console.warn('tilo-martell: saveStore failed', err);
-            return store;
-        }
-    }
-
-    /* ==================== ذخیره بازبینی شب در دفترچه یادداشت tilo ==================== */
-
-    function saveNightReviewToNotes(dateISO, noteText, doneCount, totalCount) {
-        const info = getPersianDateInfo(dateISO);
-        const title = `بازبینی شب — ${info.weekday} ${info.shortDate}`;
-        const cleanText = String(noteText || '').trim();
-        const body = cleanText || `جمع‌بندی روز: ${doneCount} از ${totalCount} تایم‌بلاک انجام شد.`;
-        const noteId = `night_review_${dateISO}`;
-        const nowTs = Date.now();
-
-        const notePayload = {
-            id: noteId,
-            source: 'tilo_martell_review',
-            date: dateISO,
-            dateStr: info.fullDate,
-            title,
-            text: body,
-            content: body,
-            note: body,
-            updatedAt: nowTs,
-            createdAt: nowTs
-        };
-
-        // ۱. اتصال به API یادداشت‌ها در صورت وجود در صفحه
-        try {
-            if (window.tiloNotes && typeof window.tiloNotes.upsert === 'function') {
-                window.tiloNotes.upsert(notePayload);
-            } else if (window.tiloNotes && typeof window.tiloNotes.add === 'function') {
-                window.tiloNotes.add(notePayload);
-            } else if (window.TiloNotes && typeof window.TiloNotes.add === 'function') {
-                window.TiloNotes.add(notePayload);
-            }
-        } catch (_) {}
-
-        // ۲. ذخیره مستقیم و بدون خطا در localStorage یادداشت‌ها (tilo_notes)
-        try {
-            const existingRaw = localStorage.getItem(TILO_NOTES_KEY);
-            let notesArr = [];
-            if (existingRaw) {
-                const parsed = JSON.parse(existingRaw);
-                if (Array.isArray(parsed)) notesArr = parsed;
-            }
-
-            const existingIdx = notesArr.findIndex(n => n && (n.id === noteId || n.title === title));
-            if (existingIdx !== -1) {
-                notesArr[existingIdx] = {
-                    ...notesArr[existingIdx],
-                    ...notePayload,
-                    createdAt: notesArr[existingIdx].createdAt || nowTs
-                };
-            } else {
-                notesArr.unshift(notePayload);
-            }
-
-            const serialized = JSON.stringify(notesArr);
-            localStorage.setItem(TILO_NOTES_KEY, serialized);
-
-            // همگام‌سازی زنده با Vue state در صورت وجود آرایه notes
-            if (window.TiloPlus && window.TiloPlus.vueState && Array.isArray(window.TiloPlus.vueState.notes)) {
-                const vIdx = window.TiloPlus.vueState.notes.findIndex(n => n && (n.id === noteId || n.title === title));
-                if (vIdx !== -1) window.TiloPlus.vueState.notes[vIdx] = notesArr[existingIdx !== -1 ? existingIdx : 0];
-                else window.TiloPlus.vueState.notes.unshift(notePayload);
-            }
-
-            window.dispatchEvent(new CustomEvent('tilo:notes-updated', { detail: notePayload }));
-            window.dispatchEvent(new StorageEvent('storage', { key: TILO_NOTES_KEY, newValue: serialized }));
-        } catch (_) {}
-    }
-
-    /* ==================== وضعیت برنامه (State) ==================== */
-
-    const uiState = {
-        isOpen: false,
-        store: loadStore(),
-        selectedDate: getTehranTodayISO(),
-        weekStartISO: getSaturdayOfWeekISO(getTehranTodayISO()),
-        viewMode: 'day', // 'day' | 'week'
-        daySubView: 'list', // 'list' | 'timeline'
-        expandedNotes: {},
-        openActionMenuId: null,
-        openAccordions: {
-            paste: false,
-            routine: false,
-            review: false,
-            energy: false,
-            backup: false
-        },
-        sheetOpen: false,
-        editingBlockId: null,
-        form: {
-            title: '',
-            note: '',
-            category: 'deep',
-            color: '#10b981',
-            hasTime: true,
-            startH: 16,
-            startM: 0,
-            endH: 17,
-            endM: 0,
-            domino: false
-        },
-        delayOpen: false,
-        customDelayInput: '20',
-        pasteRaw: '',
-        pasteTargetMode: 'selected',
-        pasteApplyMode: 'replace',
-        pastePreview: null,
-        routineTarget: 'tomorrow',
-        routineMode: 'append',
-        selectedForTimer: {},
-        toastMsg: '',
-        toastTimer: null
-    };
-
-    function showToast(msg) {
-        uiState.toastMsg = msg;
-        clearTimeout(uiState.toastTimer);
-        renderToast();
-        uiState.toastTimer = setTimeout(() => {
-            uiState.toastMsg = '';
-            renderToast();
-        }, 2800);
-    }
-
-    /* ==================== پارسر هوشمند آفلاین برنامه متنی (فیکس بحرانی) ==================== */
-
-    function inferCategoryFromText(text) {
-        const t = String(text || '').toLowerCase();
-        if (/استراحت|ریکاوری|ناهار|شام|صبحانه|خواب|چرت|میان.?وعده|نفس|استراحت کوتاه/.test(t)) return 'recovery';
-        if (/ورزش|سلامت|باشگاه|دویدن|پیاده.?روی|تمرین بدنی|یوگا|کشش/.test(t)) return 'health';
-        if (/رشد فردی|کتاب|پادکست|زبان|مهارت|طراحی|برنامه.?نویسی|مدیتیشن|ژورنال|بازبینی/.test(t)) return 'growth';
-        if (/عمومی|نیمه.?عمیق|مدرسه|فارسی|ادبیات|عربی|دینی|دین و زندگی|زبان انگلیسی|هویت|سلامت و بهداشت|مرور|خلاصه/.test(t)) return 'general';
-        return 'deep';
-    }
-
-    function parseCategoryLabel(rawCat, fallbackText) {
-        const c = String(rawCat || '').trim();
-        if (!c) return inferCategoryFromText(fallbackText);
-        if (/عمیق|تخصصی|deep/i.test(c)) return 'deep';
-        if (/نیمه|عمومی|general/i.test(c)) return 'general';
-        if (/ریکاوری|استراحت|recovery/i.test(c)) return 'recovery';
-        if (/رشد|growth/i.test(c)) return 'growth';
-        if (/ورزش|سلامت|health/i.test(c)) return 'health';
-        return inferCategoryFromText(`${c} ${fallbackText}`);
-    }
-
-    function parseScheduleText(rawText) {
-        const normalized = toEnDigits(rawText || '').trim();
-        if (!normalized) return null;
-
-        const lines = normalized.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-        if (!lines.length) return null;
-
-        let detectedTarget = null;
-        let detectedApplyMode = null;
-        let startIdx = 0;
-
-        const firstLine = lines[0];
-        const hasTimeOnFirstLine = /\d{1,2}:\d{2}/.test(firstLine);
-
-        if (!hasTimeOnFirstLine) {
-            if (/فردا/.test(firstLine)) detectedTarget = 'tomorrow';
-            else if (/امروز/.test(firstLine)) detectedTarget = 'today';
-            else {
-                const dayNames = [
-                    { key: 'sun', re: /یکشنبه|یک\s*شنبه/ },
-                    { key: 'mon', re: /دوشنبه|دو\s*شنبه/ },
-                    { key: 'tue', re: /سه‌شنبه|سه\s*شنبه/ },
-                    { key: 'wed', re: /چهارشنبه|چهار\s*شنبه/ },
-                    { key: 'thu', re: /پنج‌شنبه|پنج\s*شنبه/ },
-                    { key: 'fri', re: /جمعه/ },
-                    { key: 'sat', re: /شنبه/ }
-                ];
-                for (const d of dayNames) {
-                    if (d.re.test(firstLine)) {
-                        detectedTarget = d.key;
-                        break;
-                    }
-                }
-            }
-
-            if (/جایگزین|پاک|ریست|بجای|به جای/.test(firstLine)) detectedApplyMode = 'replace';
-            else if (/اضافه|افزودن|الحاق/.test(firstLine)) detectedApplyMode = 'append';
-
-            if (detectedTarget || detectedApplyMode) {
-                startIdx = 1;
-            }
-        }
-
-        const catCounters = { deep: 0, general: 0, recovery: 0, growth: 0, health: 0 };
-        const parsedBlocks = [];
-
-        for (let i = startIdx; i < lines.length; i++) {
-            // فیکس بحرانی: اگر خط با ساعت HH:MM شروع شود، اعداد ساعت پاک نمی‌شوند
-            let line = lines[i].trim();
-            if (!/^\d{1,2}:\d{2}/.test(toEnDigits(line))) {
-                line = line.replace(/^([-•*▪▫]+|\d+[.)])\s+/, '').trim();
-            }
-            if (!line) continue;
-
-            let start = null;
-            let end = null;
-            const warnings = [];
-
-            const timeRangeMatch = line.match(/(\d{1,2}(?::\d{1,2})?)\s*(?:تا|الی|-|–|—|to)\s*(\d{1,2}(?::\d{1,2})?)/i);
-            if (timeRangeMatch) {
-                const parsedStart = parseTextTimeToMinutes(timeRangeMatch[1]);
-                const parsedEnd = parseTextTimeToMinutes(timeRangeMatch[2]);
-
-                if (parsedStart === null || parsedEnd === null) {
-                    warnings.push(`ساعت نامعتبر (${timeRangeMatch[0]})`);
-                } else if (parsedEnd <= parsedStart) {
-                    start = parsedStart;
-                    end = parsedEnd;
-                    warnings.push('ساعت پایان از شروع کوچک‌تر یا مساوی است');
-                } else {
-                    start = parsedStart;
-                    end = parsedEnd;
-                }
-                line = line.replace(timeRangeMatch[0], '').replace(/^\s*\|\s*/, '').trim();
-            } else if (/:/.test(line.split('|')[0] || '') && !/^(?:عنوان|کار|مبحث|دسته|توضیح|title|category|note)\s*:/i.test(line.split('|')[0].trim())) {
-                warnings.push('فرمت بازه ساعت نامعتبر است');
-            }
-
-            const segments = line.split('|').map(s => s.trim()).filter(Boolean);
-            let title = '';
-            let rawCat = '';
-            let note = '';
-            let isDomino = false;
-
-            segments.forEach(seg => {
-                if (/^(?:سنگ بزرگ|domino|⭐)+$/i.test(seg)) {
-                    isDomino = true;
-                    return;
-                }
-                if (/سنگ بزرگ|domino|⭐/i.test(seg)) {
-                    isDomino = true;
-                }
-                if (/^(?:عنوان|کار|مبحث|title)\s*:/i.test(seg)) {
-                    title = seg.replace(/^(?:عنوان|کار|مبحث|title)\s*:/i, '').trim();
-                } else if (/^(?:دسته|دسته‌بندی|نوع|category)\s*:/i.test(seg)) {
-                    rawCat = seg.replace(/^(?:دسته|دسته‌بندی|نوع|category)\s*:/i, '').trim();
-                } else if (/^(?:توضیح|توضیحات|یادداشت|نکته|note)\s*:/i.test(seg)) {
-                    note = seg.replace(/^(?:توضیح|توضیحات|یادداشت|نکته|note)\s*:/i, '').trim();
-                } else if (!title) {
-                    title = seg;
-                } else if (!note) {
-                    note = seg;
-                }
-            });
-
-            title = title.replace(/⭐/g, '').trim();
-            if (!title) {
-                warnings.push('عنوان پارت خالی است');
-            }
-
-            const category = parseCategoryLabel(rawCat, `${title} ${note}`);
-            const catObj = CATEGORIES[category];
-            const color = category === 'recovery'
-                ? catObj.defaultColor
-                : catObj.palette[catCounters[category] % catObj.palette.length];
-            catCounters[category]++;
-
-            parsedBlocks.push({
-                id: generateId('blk'),
-                title,
-                note,
-                category,
-                color,
-                start,
-                end,
-                done: false,
-                domino: isDomino,
-                selected: true,
-                warnings,
-                hasError: warnings.length > 0
-            });
-        }
-
-        return {
-            detectedTarget,
-            detectedApplyMode,
-            blocks: parsedBlocks
-        };
-    }
-
-    function resolveTargetDateFromMode(mode) {
-        const today = getTehranTodayISO();
-        if (mode === 'today') return today;
-        if (mode === 'tomorrow') return addDaysISO(today, 1);
-        if (mode === 'selected') return uiState.selectedDate;
-        const map = { sat: 0, sun: 1, mon: 2, tue: 3, wed: 4, thu: 5, fri: 6 };
-        if (mode in map) {
-            return addDaysISO(uiState.weekStartISO, map[mode]);
-        }
-        return uiState.selectedDate;
-    }
-
-    function getDaySelectorOptionsHtml(selectedMode, includeSelectedOption = false) {
-        const todayISO = getTehranTodayISO();
-        const tomorrowISO = addDaysISO(todayISO, 1);
-        const selInfo = getPersianDateInfo(uiState.selectedDate);
-        const todayInfo = getPersianDateInfo(todayISO);
-        const tomInfo = getPersianDateInfo(tomorrowISO);
-
-        let html = '';
-        if (includeSelectedOption) {
-            html += `<option value="selected" ${selectedMode === 'selected' ? 'selected' : ''}>روز انتخاب‌شده (${selInfo.weekday} ${selInfo.shortDate})</option>`;
-        }
-        html += `<option value="today" ${selectedMode === 'today' ? 'selected' : ''}>امروز (${todayInfo.weekday} ${todayInfo.shortDate})</option>`;
-        html += `<option value="tomorrow" ${selectedMode === 'tomorrow' ? 'selected' : ''}>فردا (${tomInfo.weekday} ${tomInfo.shortDate})</option>`;
-
-        WEEKDAY_KEYS.forEach((key, idx) => {
-            const iso = addDaysISO(uiState.weekStartISO, idx);
-            const info = getPersianDateInfo(iso);
-            html += `<option value="${key}" ${selectedMode === key ? 'selected' : ''}>${WEEKDAYS_FA[idx]} (${info.shortDate})</option>`;
-        });
-        return html;
-    }
-
-    /* ==================== عملیات روی داده‌ها ==================== */
-
-    function getBlocksForDate(dateISO) {
-        return uiState.store.blocks
-            .filter(b => b.date === dateISO)
-            .sort((a, b) => {
-                if (a.start === null && b.start === null) return 0;
-                if (a.start === null) return 1;
-                if (b.start === null) return -1;
-                return a.start - b.start;
-            });
-    }
-
-    function findOverlap(dateISO, start, end, excludeId = null) {
-        if (start === null || end === null) return null;
-        return getBlocksForDate(dateISO).find(b => {
-            if (b.id === excludeId || b.start === null || b.end === null) return false;
-            return start < b.end && end > b.start;
-        }) || null;
-    }
-
-    function upsertBlock(blockData) {
-        const isEdit = Boolean(blockData.id && uiState.store.blocks.some(b => b.id === blockData.id));
-        const normalized = normalizeBlock({
-            ...blockData,
-            id: isEdit ? blockData.id : generateId('blk')
-        });
-
-        let nextBlocks = [...uiState.store.blocks];
-        if (isEdit) {
-            nextBlocks = nextBlocks.map(b => (b.id === normalized.id ? normalized : b));
-        } else {
-            nextBlocks.push(normalized);
-        }
-
-        if (normalized.domino) {
-            nextBlocks = enforceSingleDominoPerDay(nextBlocks, normalized.id);
-        }
-
-        uiState.store.blocks = nextBlocks;
-        uiState.store = saveStore(uiState.store, { backup: false });
-        showToast(isEdit ? 'تغییرات ذخیره شد ✓' : 'تایم‌بلاک اضافه شد ✓');
-    }
-
-    function toggleBlockDomino(blockId) {
-        const target = uiState.store.blocks.find(b => b.id === blockId);
-        if (!target) return false;
-
-        const willBeDomino = !target.domino;
-        uiState.store.blocks.forEach(b => {
-            if (b.date === target.date) {
-                b.domino = willBeDomino ? (b.id === target.id) : false;
-            }
-        });
-        uiState.store = saveStore(uiState.store);
-        showToast(willBeDomino ? `«${target.title}» سنگ بزرگ روز شد ⭐` : 'سنگ بزرگ برداشته شد');
-        return willBeDomino;
-    }
-
-    function toggleBlockDone(blockId) {
-        const blk = uiState.store.blocks.find(b => b.id === blockId);
-        if (!blk) return;
-        blk.done = !blk.done;
-        uiState.store = saveStore(uiState.store);
-        if (blk.done) {
-            try { if (navigator.vibrate) navigator.vibrate(15); } catch (_) {}
-            showToast('انجام شد ✓');
-        }
-    }
-
-    function deleteBlockToTrash(blockId) {
-        const idx = uiState.store.blocks.findIndex(b => b.id === blockId);
-        if (idx === -1) return;
-        const [removed] = uiState.store.blocks.splice(idx, 1);
-        uiState.store.trash.unshift(removed);
-        uiState.store.trash = uiState.store.trash.slice(0, 40);
-        if (uiState.openActionMenuId === blockId) uiState.openActionMenuId = null;
-        uiState.store = saveStore(uiState.store, { backup: true });
-        showToast('به سطل بازیابی منتقل شد');
-    }
-
-    function restoreFromTrash(blockId) {
-        const idx = uiState.store.trash.findIndex(b => b.id === blockId);
-        if (idx === -1) return;
-        const [restored] = uiState.store.trash.splice(idx, 1);
-        restored.domino = false;
-        uiState.store.blocks.push(restored);
-        uiState.store = saveStore(uiState.store);
-        showToast('کار بازیابی شد ✓');
-    }
-
-    function nudgeBlockTime(blockId, deltaMinutes) {
-        const blk = uiState.store.blocks.find(b => b.id === blockId);
-        if (!blk || blk.start === null || blk.end === null) return;
-        const duration = blk.end - blk.start;
-        const nextStart = Math.max(0, Math.min(1440 - duration, blk.start + deltaMinutes));
-        if (nextStart === blk.start) return;
-        blk.start = nextStart;
-        blk.end = nextStart + duration;
-        uiState.store = saveStore(uiState.store);
-        showToast(deltaMinutes > 0 ? `+${deltaMinutes} دقیقه عقب افتاد` : `${Math.abs(deltaMinutes)} دقیقه جلو افتاد`);
-    }
-
-    function moveBlockOrder(blockId, direction) {
-        const dayBlocks = getBlocksForDate(uiState.selectedDate);
-        const idx = dayBlocks.findIndex(b => b.id === blockId);
-        const targetIdx = idx + direction;
-        if (idx === -1 || targetIdx < 0 || targetIdx >= dayBlocks.length) return;
-
-        const curr = dayBlocks[idx];
-        const adj = dayBlocks[targetIdx];
-
-        if (curr.start !== null && curr.end !== null && adj.start !== null && adj.end !== null) {
-            const first = direction < 0 ? adj : curr;
-            const second = direction < 0 ? curr : adj;
-            const baseStart = first.start;
-            const gap = Math.max(0, second.start - first.end);
-            const durFirst = first.end - first.start;
-            const durSecond = second.end - second.start;
-
-            second.start = baseStart;
-            second.end = Math.min(1440, baseStart + durSecond);
-
-            first.start = Math.min(1440 - durFirst, second.end + gap);
-            first.end = Math.min(1440, first.start + durFirst);
-        }
-
-        const storeIdxA = uiState.store.blocks.findIndex(b => b.id === curr.id);
-        const storeIdxB = uiState.store.blocks.findIndex(b => b.id === adj.id);
-        if (storeIdxA !== -1 && storeIdxB !== -1) {
-            const temp = uiState.store.blocks[storeIdxA];
-            uiState.store.blocks[storeIdxA] = uiState.store.blocks[storeIdxB];
-            uiState.store.blocks[storeIdxB] = temp;
-        }
-
-        uiState.store = saveStore(uiState.store);
-    }
-
-    function applyBatchShift(dateISO, deltaMins) {
-        const delta = Number(deltaMins) || 0;
-        if (delta === 0) {
-            showToast('مقدار دقیقه را وارد کنید');
-            return;
-        }
-        const nowMins = dateISO === getTehranTodayISO() ? getTehranNowMinutes() : -1;
-        let shiftedCount = 0;
-
-        uiState.store.blocks.forEach(b => {
-            if (b.date !== dateISO || b.done || b.start === null || b.end === null) return;
-            if (nowMins >= 0 && b.end <= nowMins) return;
-            const dur = b.end - b.start;
-            const nextStart = Math.max(0, Math.min(1440 - dur, b.start + delta));
-            if (nextStart !== b.start) {
-                b.start = nextStart;
-                b.end = nextStart + dur;
-                shiftedCount++;
-            }
-        });
-
-        if (shiftedCount > 0) {
-            uiState.store = saveStore(uiState.store, { backup: true });
-            const absMin = Math.abs(delta);
-            showToast(delta > 0
-                ? `${shiftedCount} کار ${absMin} دقیقه عقب افتاد`
-                : `${shiftedCount} کار ${absMin} دقیقه جلو افتاد`);
-        } else {
-            showToast('کار انجام‌نشده و زمان‌داری برای جابه‌جایی یافت نشد');
-        }
-    }
-
-    /**
-     * ارسال به صف تایمر مطالعه (سازگار با bridge رویداد tilo:queue-part + sp_pro_parts)
-     */
-    function sendBlocksToStudyTimer(blockIds) {
-        const selected = uiState.store.blocks.filter(b => blockIds.includes(b.id));
-        if (!selected.length) {
-            showToast('حداقل یک پارت انتخاب کنید');
-            return false;
-        }
-
-        const todayISO = getTehranTodayISO();
-        const todayFa = getPersianDateInfo(todayISO).fullDate;
-
-        const readPartsList = () => {
-            try {
-                const raw = localStorage.getItem(TILO_PARTS_KEY);
-                const parsed = raw ? JSON.parse(raw) : [];
-                return Array.isArray(parsed) ? parsed : [];
-            } catch (_) {
-                return [];
-            }
-        };
-
-        const beforeList = readPartsList();
-        const beforeCount = beforeList.length;
-
-        const payloads = selected.map((b, i) => {
-            const dur = (b.start !== null && b.end !== null && b.end > b.start)
-                ? Math.max(15, Math.round(b.end - b.start))
-                : 60;
-            const isNonStudy = b.category === 'recovery' || b.category === 'health';
-            const catObj = CATEGORIES[b.category] || CATEGORIES.deep;
-
-            return {
-                eventDetail: {
-                    id: b.id,
-                    title: b.title,
-                    topic: b.title,
-                    minutes: dur,
-                    plannedTime: dur,
-                    note: b.note || '',
-                    category: b.category,
-                    isNonStudy,
-                    isLife: isNonStudy
-                },
-                storagePart: {
-                    id: Date.now() + i,
-                    sourceBlockId: b.id,
-                    dateISO: todayISO,
-                    dateStr: todayFa,
-                    isNonStudy,
-                    isLife: isNonStudy,
-                    subjects: isNonStudy ? [] : [catObj.short],
-                    topic: b.title,
-                    description: b.note || 'ارسال‌شده از تایم‌بلاک زندگی',
-                    type: isNonStudy ? 'کار شخصی / غیردرسی' : (b.category === 'deep' ? 'تست و مطالعه تخصصی' : 'مطالعه و مرور'),
-                    category: b.category,
-                    plannedTime: dur,
-                    realTime: 0,
-                    status: 'pending',
-                    tests: { correct: 0, wrong: 0, unanswered: 0, total: 0 }
-                }
-            };
-        });
-
-        payloads.forEach(item => {
-            try {
-                window.dispatchEvent(new CustomEvent('tilo:queue-part', { detail: item.eventDetail }));
-            } catch (_) {}
-        });
-        try {
-            window.dispatchEvent(new CustomEvent('tilo:send-to-timer', {
-                detail: { blocks: payloads.map(p => p.eventDetail) }
-            }));
-        } catch (_) {}
-
-        let queueUpdated = false;
-        const afterBridgeList = readPartsList();
-
-        if (afterBridgeList.length > beforeCount) {
-            queueUpdated = true;
-        } else {
-            try {
-                const newParts = payloads.map(p => p.storagePart);
-                const merged = [...newParts, ...afterBridgeList];
-                const serialized = JSON.stringify(merged);
-                localStorage.setItem(TILO_PARTS_KEY, serialized);
-
-                if (window.TiloPlus && window.TiloPlus.vueState && Array.isArray(window.TiloPlus.vueState.parts)) {
-                    window.TiloPlus.vueState.parts.unshift(...newParts);
-                }
-
-                try {
-                    window.dispatchEvent(new StorageEvent('storage', {
-                        key: TILO_PARTS_KEY,
-                        newValue: serialized
-                    }));
-                } catch (_) {}
-
-                const verifyList = readPartsList();
-                if (verifyList.length > beforeCount) {
-                    queueUpdated = true;
-                }
-            } catch (err) {
-                console.warn('tilo-martell: failed writing sp_pro_parts', err);
-                queueUpdated = false;
-            }
-        }
-
-        if (queueUpdated) {
-            uiState.selectedForTimer = {};
-            showToast(`${selected.length} پارت به صف تایمر مطالعه اضافه شد 🚀`);
-            return true;
-        } else {
-            showToast('خطا در به‌روزرسانی صف تایمر؛ دوباره تلاش کنید');
-            return false;
-        }
-    }
-
-    /* ==================== استایل‌های CSS ==================== */
-
-    function injectStyles() {
-        if (document.getElementById('tltb-styles')) return;
-        const style = document.createElement('style');
-        style.id = 'tltb-styles';
-        style.textContent = `
-            #tltb-launcher-btn {
-                display: inline-flex;
-                align-items: center;
-                gap: 7px;
-                background: linear-gradient(135deg, #162922 0%, #0e1613 100%);
-                color: #6ee7b7;
-                border: 1px solid #2d5a47;
-                border-radius: 13px;
-                padding: 8px 14px;
-                font-family: 'Vazirmatn', system-ui, sans-serif;
-                font-size: 12px;
-                font-weight: 800;
-                cursor: pointer;
-                box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-                transition: transform 0.16s ease, border-color 0.16s ease;
-                direction: rtl;
-            }
-            #tltb-launcher-btn:hover {
-                transform: translateY(-1px);
-                border-color: #6ee7b7;
-            }
-            #tltb-floating-launcher {
-                position: fixed;
-                right: 16px;
-                bottom: 84px;
-                z-index: 99980;
-            }
-            @media (min-width: 768px) {
-                #tltb-floating-launcher {
-                    bottom: 24px;
-                    right: 24px;
-                }
-            }
-
-            /* پنجره اصلی تمام‌صفحه */
-            #tltb-overlay {
-                --tltb-bg: #0e1613;
-                --tltb-surface: #14201b;
-                --tltb-elevated: #1a2a23;
-                --tltb-border: #2d5a47;
-                --tltb-border-soft: rgba(45, 90, 71, 0.42);
-                --tltb-accent: #6ee7b7;
-                --tltb-accent-bg: rgba(110, 231, 183, 0.12);
-                --tltb-text: #ecfdf5;
-                --tltb-muted: #8fb3a3;
-                --tltb-danger: #f87171;
-                --tltb-warn: #fbbf24;
-
-                position: fixed;
-                inset: 0;
-                z-index: 2147483000;
-                background: var(--tltb-bg);
-                color: var(--tltb-text);
-                font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif;
-                direction: rtl;
-                display: none;
-                flex-direction: column;
-                overflow: hidden;
-            }
-            #tltb-overlay.open {
-                display: flex;
-            }
-
-            body.tilo-theme-day #tltb-overlay {
-                --tltb-bg: #f3f5f2;
-                --tltb-surface: #ffffff;
-                --tltb-elevated: #eaf0ec;
-                --tltb-border: #86efac;
-                --tltb-border-soft: #d1ded7;
-                --tltb-accent: #059669;
-                --tltb-accent-bg: rgba(5, 150, 105, 0.1);
-                --tltb-text: #0f1f18;
-                --tltb-muted: #527062;
-            }
-
-            #tltb-overlay * {
-                box-sizing: border-box;
-                -webkit-tap-highlight-color: transparent;
-            }
-
-            .tltb-num {
-                font-variant-numeric: tabular-nums;
-                direction: ltr;
-                unicode-bidi: isolate;
-            }
-
-            /* هدر چسبان بالا */
-            .tltb-topbar {
-                background: var(--tltb-surface);
-                border-bottom: 1px solid var(--tltb-border-soft);
-                padding: 9px 14px;
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 8px;
-                flex-shrink: 0;
-            }
-            .tltb-title-group h2 {
-                margin: 0;
-                font-size: 14.5px;
-                font-weight: 900;
-                color: var(--tltb-text);
-                display: flex;
-                align-items: center;
-                gap: 6px;
-            }
-            .tltb-title-group p {
-                margin: 1px 0 0 0;
-                font-size: 10px;
-                color: var(--tltb-muted);
-            }
-            .tltb-top-actions {
-                display: flex;
-                align-items: center;
-                gap: 6px;
-            }
-            .tltb-pill-btn {
-                background: var(--tltb-elevated);
-                color: var(--tltb-text);
-                border: 1px solid var(--tltb-border-soft);
-                border-radius: 9px;
-                padding: 5px 9px;
-                font-family: inherit;
-                font-size: 11px;
-                font-weight: 800;
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                transition: all 0.14s ease;
-            }
-            .tltb-pill-btn:hover {
-                border-color: var(--tltb-accent);
-                color: var(--tltb-accent);
-            }
-            .tltb-pill-btn.accent {
-                background: var(--tltb-accent);
-                color: #06140e;
-                border-color: var(--tltb-accent);
-            }
-            .tltb-close-btn {
-                width: 31px;
-                height: 31px;
-                border-radius: 9px;
-                border: 1px solid var(--tltb-border-soft);
-                background: var(--tltb-elevated);
-                color: var(--tltb-text);
-                font-size: 17px;
-                cursor: pointer;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-            }
-
-            /* اسکرول محتوای اصلی */
-            .tltb-scroll-area {
-                flex: 1;
-                overflow-y: auto;
-                padding: 9px 11px 84px 11px;
-            }
-            .tltb-container {
-                max-width: 820px;
-                margin: 0 auto;
-                display: flex;
-                flex-direction: column;
-                gap: 9px;
-            }
-
-            .tltb-card {
-                background: var(--tltb-surface);
-                border: 1px solid var(--tltb-border-soft);
-                border-radius: 14px;
-                padding: 9px 11px;
-            }
-
-            /* نوار ناوبری هفته و روزها */
-            .tltb-week-nav {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                margin-bottom: 7px;
-                gap: 6px;
-            }
-            .tltb-week-label {
-                font-size: 11.5px;
-                font-weight: 800;
-                color: var(--tltb-text);
-            }
-            .tltb-days-grid {
-                display: grid;
-                grid-template-columns: repeat(7, 1fr);
-                gap: 4px;
-            }
-            .tltb-day-pill {
-                background: var(--tltb-bg);
-                border: 1px solid var(--tltb-border-soft);
-                border-radius: 10px;
-                padding: 5px 2px;
-                text-align: center;
-                cursor: pointer;
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                gap: 2px;
-                transition: all 0.14s ease;
-            }
-            .tltb-day-pill .d-name {
-                font-size: 9.5px;
-                font-weight: 700;
-                color: var(--tltb-muted);
-            }
-            .tltb-day-pill .d-num {
-                font-size: 11.5px;
-                font-weight: 900;
-                color: var(--tltb-text);
-                font-variant-numeric: tabular-nums;
-            }
-            .tltb-day-pill .d-dot {
-                width: 4px;
-                height: 4px;
-                border-radius: 50%;
-                background: transparent;
-            }
-            .tltb-day-pill.has-blocks .d-dot {
-                background: var(--tltb-accent);
-            }
-            .tltb-day-pill.is-today {
-                border-style: dashed;
-                border-color: var(--tltb-accent);
-            }
-            .tltb-day-pill.selected {
-                background: var(--tltb-accent-bg);
-                border: 1.5px solid var(--tltb-accent);
-            }
-            .tltb-day-pill.selected .d-name,
-            .tltb-day-pill.selected .d-num {
-                color: var(--tltb-accent);
-            }
-
-            /* کارت سنگ بزرگ روز (Domino) */
-            .tltb-domino-card {
-                background: linear-gradient(135deg, rgba(110, 231, 183, 0.13) 0%, var(--tltb-surface) 100%);
-                border: 1.5px solid var(--tltb-border);
-                border-radius: 13px;
-                padding: 8px 10px;
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 8px;
-                cursor: pointer;
-            }
-            .tltb-domino-badge {
-                display: inline-flex;
-                align-items: center;
-                gap: 5px;
-                font-size: 10px;
-                font-weight: 900;
-                color: var(--tltb-accent);
-                background: var(--tltb-accent-bg);
-                padding: 1.5px 7px;
-                border-radius: 999px;
-                margin-bottom: 2px;
-            }
-
-            /* هدر بخش روز */
-            .tltb-section-head {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                justify-content: space-between;
-                gap: 6px;
-                margin-bottom: 7px;
-            }
-            .tltb-segmented {
-                display: inline-flex;
-                background: var(--tltb-bg);
-                border: 1px solid var(--tltb-border-soft);
-                border-radius: 9px;
-                padding: 2px;
-            }
-            .tltb-seg-btn {
-                border: none;
-                background: transparent;
-                color: var(--tltb-muted);
-                font-family: inherit;
-                font-size: 10.5px;
-                font-weight: 800;
-                padding: 3.5px 9px;
-                border-radius: 7px;
-                cursor: pointer;
-            }
-            .tltb-seg-btn.active {
-                background: var(--tltb-elevated);
-                color: var(--tltb-accent);
-            }
-
-            /* کارت بلاک فوق‌فشرده */
-            .tltb-block-list {
-                display: flex;
-                flex-direction: column;
-                gap: 5px;
-            }
-            .tltb-block-wrap {
-                border: 1px solid var(--tltb-border-soft);
-                border-right-width: 3.5px;
-                border-radius: 11px;
-                overflow: hidden;
-                transition: opacity 0.16s ease, border-color 0.14s ease, box-shadow 0.14s ease;
-            }
-            .tltb-block-wrap.is-selected {
-                border-color: var(--tltb-accent) !important;
-                box-shadow: 0 0 0 1px rgba(110, 231, 183, 0.28);
-            }
-            .tltb-block-wrap.is-done {
-                opacity: 0.56;
-            }
-            .tltb-block-wrap.is-done .tltb-blk-title {
-                text-decoration: line-through;
-            }
-            .tltb-block-row {
-                padding: 6px 8px;
-                display: flex;
-                align-items: center;
-                gap: 7px;
-                cursor: pointer;
-            }
-            .tltb-check-btn {
-                width: 21px;
-                height: 21px;
-                border-radius: 6px;
-                border: 1.5px solid var(--tltb-border);
-                background: rgba(0, 0, 0, 0.15);
-                color: transparent;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                cursor: pointer;
-                flex-shrink: 0;
-                font-size: 11.5px;
-                font-weight: 900;
-                transition: all 0.13s ease;
-            }
-            .tltb-check-btn.checked {
-                background: var(--tltb-accent);
-                border-color: var(--tltb-accent);
-                color: #06140e;
-            }
-            .tltb-blk-main {
-                flex: 1;
-                min-width: 0;
-            }
-            .tltb-blk-top {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: 5px;
-                margin-bottom: 1px;
-            }
-            .tltb-time-range {
-                font-size: 11px;
-                font-weight: 800;
-                color: var(--tltb-text);
-                font-variant-numeric: tabular-nums;
-                direction: ltr;
-                unicode-bidi: isolate;
-            }
-            .tltb-duration-tag {
-                font-size: 9.5px;
-                font-weight: 600;
-                color: var(--tltb-muted);
-                background: rgba(255, 255, 255, 0.05);
-                padding: 0.5px 5px;
-                border-radius: 5px;
-            }
-            body.tilo-theme-day .tltb-duration-tag {
-                background: rgba(0, 0, 0, 0.05);
-            }
-            .tltb-cat-badge {
-                font-size: 9px;
-                font-weight: 800;
-                padding: 1px 5px;
-                border-radius: 5px;
-            }
-            .tltb-blk-title {
-                font-size: 12.5px;
-                font-weight: 800;
-                line-height: 1.35;
-                color: var(--tltb-text);
-                margin: 0;
-                word-break: break-word;
-            }
-            .tltb-blk-note {
-                font-size: 10.5px;
-                color: var(--tltb-muted);
-                margin: 3px 0 0 0;
-                line-height: 1.45;
-                background: rgba(0, 0, 0, 0.16);
-                padding: 4px 7px;
-                border-radius: 6px;
-            }
-            body.tilo-theme-day .tltb-blk-note {
-                background: rgba(0, 0, 0, 0.04);
-            }
-
-            /* ردیف اکشن‌های جمع‌وجور و منوی ⋯ */
-            .tltb-blk-actions {
-                display: flex;
-                align-items: center;
-                gap: 3px;
-                flex-shrink: 0;
-            }
-            .tltb-icon-btn {
-                min-width: 26px;
-                height: 26px;
-                padding: 0 5px;
-                border-radius: 7px;
-                border: 1px solid transparent;
-                background: rgba(0, 0, 0, 0.14);
-                color: var(--tltb-muted);
-                font-family: inherit;
-                font-size: 11px;
-                font-weight: 800;
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                gap: 3px;
-                transition: all 0.12s ease;
-            }
-            body.tilo-theme-day .tltb-icon-btn {
-                background: rgba(0, 0, 0, 0.05);
-            }
-            .tltb-icon-btn:hover {
-                border-color: var(--tltb-border);
-                color: var(--tltb-text);
-            }
-            .tltb-icon-btn.domino-on {
-                color: #fbbf24;
-                background: rgba(251, 191, 36, 0.14);
-                border-color: rgba(251, 191, 36, 0.42);
-            }
-            .tltb-icon-btn.menu-open {
-                color: var(--tltb-accent);
-                border-color: var(--tltb-accent);
-            }
-            .tltb-icon-btn.edit-accent {
-                color: var(--tltb-accent);
-                border-color: rgba(110, 231, 183, 0.35);
-                background: rgba(110, 231, 183, 0.1);
-            }
-            .tltb-icon-btn:disabled {
-                opacity: 0.3;
-                cursor: default;
-            }
-            .tltb-drawer-actions {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                justify-content: space-between;
-                gap: 5px;
-                padding: 6px 8px;
-                background: rgba(0, 0, 0, 0.22);
-                border-top: 1px solid rgba(255, 255, 255, 0.06);
-            }
-            body.tilo-theme-day .tltb-drawer-actions {
-                background: rgba(0, 0, 0, 0.035);
-                border-top-color: rgba(0, 0, 0, 0.06);
-            }
-            .tltb-act-group {
-                display: flex;
-                align-items: center;
-                gap: 4px;
-                flex-wrap: wrap;
-            }
-
-            /* محور ساعتی (Timeline) + خط دقیق زمان حال */
-            .tltb-timeline {
-                display: flex;
-                flex-direction: column;
-                gap: 4px;
-            }
-            .tltb-tl-row {
-                display: grid;
-                grid-template-columns: 42px 1fr;
-                gap: 7px;
-                align-items: stretch;
-            }
-            .tltb-tl-axis {
-                display: flex;
-                flex-direction: column;
-                align-items: flex-end;
-                padding-top: 4px;
-            }
-            .tltb-tl-hour {
-                font-size: 10px;
-                font-weight: 800;
-                color: var(--tltb-muted);
-                font-variant-numeric: tabular-nums;
-                direction: ltr;
-            }
-            .tltb-tl-rail {
-                flex: 1;
-                width: 2px;
-                background: var(--tltb-border-soft);
-                margin: 3px 11px 0 0;
-                border-radius: 2px;
-            }
-            .tltb-tl-host {
-                position: relative;
-            }
-            .tltb-free-slot {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                font-size: 10px;
-                color: var(--tltb-muted);
-                padding: 5px 9px;
-                border-radius: 8px;
-                background: rgba(110, 231, 183, 0.04);
-                border: 1px dashed var(--tltb-border-soft);
-                cursor: pointer;
-                position: relative;
-            }
-            .tltb-free-slot:hover {
-                border-color: var(--tltb-accent);
-                color: var(--tltb-accent);
-            }
-            .tltb-now-line {
-                display: flex;
-                align-items: center;
-                gap: 6px;
-                color: #fb7185;
-                font-size: 10px;
-                font-weight: 900;
-                margin: 2px 0;
-            }
-            .tltb-now-line::before {
-                content: '●';
-                font-size: 8px;
-            }
-            .tltb-now-line::after {
-                content: '';
-                flex: 1;
-                height: 2px;
-                background: linear-gradient(90deg, rgba(251,113,133,0.15), #fb7185);
-                border-radius: 2px;
-            }
-            .tltb-now-overlay {
-                position: absolute;
-                left: 0;
-                right: 0;
-                transform: translateY(-50%);
-                z-index: 6;
-                pointer-events: none;
-                display: flex;
-                align-items: center;
-            }
-            .tltb-now-overlay-bar {
-                flex: 1;
-                height: 2px;
-                background: #fb7185;
-                box-shadow: 0 0 8px rgba(251, 113, 133, 0.75);
-                position: relative;
-            }
-            .tltb-now-overlay-bar::before {
-                content: '';
-                position: absolute;
-                right: -3px;
-                top: -3px;
-                width: 8px;
-                height: 8px;
-                border-radius: 50%;
-                background: #fb7185;
-                box-shadow: 0 0 6px #fb7185;
-            }
-            .tltb-now-overlay-pill {
-                background: #fb7185;
-                color: #ffffff;
-                font-size: 9px;
-                font-weight: 900;
-                padding: 1px 6px;
-                border-radius: 999px;
-                margin-right: 4px;
-                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-                white-space: nowrap;
-            }
-
-            /* پیش‌نمایش پیست متنی */
-            .tltb-preview-box {
-                background: var(--tltb-bg);
-                border: 1px solid var(--tltb-border);
-                border-radius: 12px;
-                padding: 9px;
-                display: flex;
-                flex-direction: column;
-                gap: 6px;
-            }
-            .tltb-preview-item {
-                display: flex;
-                align-items: flex-start;
-                gap: 7px;
-                font-size: 11px;
-                padding: 6px 8px;
-                border-radius: 8px;
-                border: 1px solid var(--tltb-border-soft);
-                border-right-width: 3px;
-                cursor: pointer;
-            }
-            .tltb-preview-item.is-warn {
-                border-color: rgba(248, 113, 113, 0.65) !important;
-                border-right-color: #f87171 !important;
-                background: rgba(248, 113, 113, 0.1) !important;
-            }
-            .tltb-preview-item.is-unchecked {
-                opacity: 0.45;
-            }
-            .tltb-warn-badge {
-                display: inline-block;
-                margin-top: 3px;
-                font-size: 9.5px;
-                font-weight: 800;
-                color: #fecaca;
-                background: rgba(248, 113, 113, 0.25);
-                padding: 1px 6px;
-                border-radius: 5px;
-            }
-
-            /* نمودار نیم‌دایره تعادل انرژی (SVG) */
-            .tltb-energy-wrap {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                gap: 10px;
-            }
-            .tltb-gauge-box {
-                position: relative;
-                width: 210px;
-                height: 116px;
-                display: flex;
-                align-items: flex-end;
-                justify-content: center;
-            }
-            .tltb-gauge-center {
-                position: absolute;
-                bottom: 8px;
-                left: 0;
-                right: 0;
-                text-align: center;
-                pointer-events: none;
-            }
-            .tltb-gauge-total {
-                font-size: 18px;
-                font-weight: 900;
-                color: var(--tltb-accent);
-                line-height: 1.1;
-            }
-            .tltb-gauge-sub {
-                font-size: 10px;
-                color: var(--tltb-muted);
-                margin-top: 2px;
-            }
-            .tltb-energy-status {
-                width: 100%;
-                text-align: center;
-                font-size: 11px;
-                font-weight: 800;
-                padding: 6px 10px;
-                border-radius: 10px;
-                background: var(--tltb-bg);
-                border: 1px solid var(--tltb-border-soft);
-                color: var(--tltb-text);
-            }
-            .tltb-energy-legend {
-                width: 100%;
-                display: flex;
-                flex-direction: column;
-                gap: 6px;
-            }
-            .tltb-energy-row {
-                display: flex;
-                flex-direction: column;
-                gap: 3px;
-                font-size: 11px;
-            }
-            .tltb-energy-row-head {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 8px;
-            }
-            .tltb-energy-dot {
-                width: 9px;
-                height: 9px;
-                border-radius: 50%;
-                display: inline-block;
-                flex-shrink: 0;
-            }
-
-            /* نوار ثابت پایین برای افزودن سریع */
-            .tltb-bottom-bar {
-                background: var(--tltb-surface);
-                border-top: 1px solid var(--tltb-border-soft);
-                padding: 8px 14px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                flex-shrink: 0;
-            }
-            .tltb-add-primary-btn {
-                width: 100%;
-                max-width: 480px;
-                background: var(--tltb-accent);
-                color: #06140e;
-                border: none;
-                border-radius: 12px;
-                padding: 10px 16px;
-                font-family: inherit;
-                font-size: 13px;
-                font-weight: 900;
-                cursor: pointer;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                gap: 6px;
-                box-shadow: 0 4px 16px rgba(110, 231, 183, 0.2);
-            }
-
-            /* آکاردئون‌های بخش‌های فرعی */
-            .tltb-accordion {
-                background: var(--tltb-surface);
-                border: 1px solid var(--tltb-border-soft);
-                border-radius: 13px;
-                overflow: hidden;
-            }
-            .tltb-acc-header {
-                width: 100%;
-                background: transparent;
-                border: none;
-                color: var(--tltb-text);
-                padding: 10px 13px;
-                font-family: inherit;
-                font-size: 12px;
-                font-weight: 800;
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                cursor: pointer;
-                text-align: right;
-            }
-            .tltb-acc-body {
-                padding: 10px 13px 13px 13px;
-                border-top: 1px solid var(--tltb-border-soft);
-                display: flex;
-                flex-direction: column;
-                gap: 8px;
-            }
-
-            /* فرم‌ها و انتخابگر رنگ */
-            .tltb-input, .tltb-select, .tltb-textarea {
-                width: 100%;
-                background: var(--tltb-bg);
-                color: var(--tltb-text);
-                border: 1px solid var(--tltb-border-soft);
-                border-radius: 10px;
-                padding: 8px 10px;
-                font-family: inherit;
-                font-size: 12px;
-                outline: none;
-            }
-            .tltb-input:focus, .tltb-select:focus, .tltb-textarea:focus {
-                border-color: var(--tltb-accent);
-            }
-            .tltb-color-row {
-                display: flex;
-                align-items: center;
-                flex-wrap: wrap;
-                gap: 7px;
-            }
-            .tltb-color-dot {
-                width: 24px;
-                height: 24px;
-                border-radius: 50%;
-                border: 2px solid transparent;
-                cursor: pointer;
-                transition: transform 0.14s ease;
-            }
-            .tltb-color-dot.active {
-                border-color: #ffffff;
-                transform: scale(1.15);
-                box-shadow: 0 0 0 2px var(--tltb-accent);
-            }
-            .tltb-color-custom-wrap {
-                display: inline-flex;
-                align-items: center;
-                gap: 5px;
-                background: var(--tltb-bg);
-                border: 1px solid var(--tltb-border-soft);
-                border-radius: 9px;
-                padding: 2px 7px 2px 3px;
-            }
-            .tltb-color-native {
-                width: 24px;
-                height: 22px;
-                border: none;
-                border-radius: 6px;
-                background: transparent;
-                cursor: pointer;
-                padding: 0;
-            }
-            .tltb-color-hex {
-                font-size: 10px;
-                font-family: ui-monospace, monospace;
-                color: var(--tltb-muted);
-                direction: ltr;
-            }
-
-            /* ==================== چرخ انتخاب ساعت ۲۴ ساعته (iOS Wheel) ==================== */
-            .tltb-time-panel {
-                background: var(--tltb-bg);
-                border: 1px solid var(--tltb-border-soft);
-                border-radius: 14px;
-                padding: 10px;
-                display: flex;
-                flex-direction: column;
-                gap: 8px;
-            }
-            .tltb-time-summary-bar {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 8px;
-                padding: 5px 9px;
-                background: var(--tltb-surface);
-                border: 1px solid var(--tltb-border-soft);
-                border-radius: 10px;
-            }
-            .tltb-time-summary-range {
-                font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-                font-size: 14px;
-                font-weight: 900;
-                color: var(--tltb-accent);
-                direction: ltr;
-            }
-            .tltb-time-summary-dur {
-                font-size: 10.5px;
-                font-weight: 700;
-                color: var(--tltb-muted);
-            }
-            .tltb-wheel-grid {
-                display: grid;
-                grid-template-columns: 1fr 1fr;
-                gap: 8px;
-            }
-            .tltb-wheel-card {
-                background: var(--tltb-surface);
-                border: 1px solid var(--tltb-border-soft);
-                border-radius: 12px;
-                padding: 6px 6px 8px 6px;
-            }
-            .tltb-wheel-title {
-                font-size: 10.5px;
-                font-weight: 800;
-                color: var(--tltb-muted);
-                text-align: center;
-                margin-bottom: 4px;
-            }
-            .tltb-wheel-pair {
-                position: relative;
-                display: grid;
-                grid-template-columns: 1fr 12px 1fr;
-                align-items: center;
-                height: 108px;
-                direction: ltr;
-                overflow: hidden;
-            }
-            .tltb-wheel-highlight {
-                position: absolute;
-                left: 3px;
-                right: 3px;
-                top: 36px;
-                height: 36px;
-                border-radius: 8px;
-                background: rgba(110, 231, 183, 0.12);
-                border-top: 1px solid var(--tltb-border);
-                border-bottom: 1px solid var(--tltb-border);
-                pointer-events: none;
-                z-index: 1;
-            }
-            .tltb-wheel-colon {
-                text-align: center;
-                font-family: ui-monospace, monospace;
-                font-size: 15px;
-                font-weight: 900;
-                color: var(--tltb-accent);
-                position: relative;
-                z-index: 2;
-                pointer-events: none;
-            }
-            .tltb-wheel-col {
-                height: 108px;
-                overflow-y: auto;
-                scroll-snap-type: y mandatory;
-                scrollbar-width: none;
-                -ms-overflow-style: none;
-                padding: 36px 0;
-                position: relative;
-                z-index: 2;
-                -webkit-overflow-scrolling: touch;
-                overscroll-behavior: contain;
-                -webkit-mask-image: linear-gradient(to bottom, transparent, black 26%, black 74%, transparent);
-                mask-image: linear-gradient(to bottom, transparent, black 26%, black 74%, transparent);
-            }
-            .tltb-wheel-col::-webkit-scrollbar {
-                display: none;
-            }
-            .tltb-wheel-item {
-                height: 36px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                scroll-snap-align: center;
-                font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-                font-size: 13.5px;
-                font-weight: 700;
-                color: var(--tltb-muted);
-                opacity: 0.42;
-                cursor: pointer;
-                user-select: none;
-                transition: opacity 0.12s ease, color 0.12s ease, transform 0.12s ease;
-            }
-            .tltb-wheel-item.active {
-                color: var(--tltb-accent);
-                opacity: 1;
-                font-size: 15.5px;
-                font-weight: 900;
-                transform: scale(1.06);
-            }
-            .tltb-presets-row {
-                display: flex;
-                align-items: center;
-                gap: 4px;
-                flex-wrap: wrap;
-            }
-            .tltb-presets-label {
-                font-size: 9.5px;
-                color: var(--tltb-muted);
-                margin-left: 2px;
-            }
-
-            /* باتم‌شیت افزودن و ویرایش */
-            .tltb-sheet-backdrop {
-                position: fixed;
-                inset: 0;
-                background: rgba(5, 10, 8, 0.72);
-                backdrop-filter: blur(4px);
-                z-index: 2147483100;
-                display: flex;
-                align-items: flex-end;
-                justify-content: center;
-            }
-            @media (min-width: 640px) {
-                .tltb-sheet-backdrop {
-                    align-items: center;
-                    padding: 16px;
-                }
-            }
-            .tltb-sheet {
-                background: var(--tltb-surface);
-                border: 1px solid var(--tltb-border);
-                border-radius: 22px 22px 0 0;
-                width: 100%;
-                max-width: 480px;
-                max-height: 92dvh;
-                overflow-y: auto;
-                padding: 15px;
-                display: flex;
-                flex-direction: column;
-                gap: 9px;
-            }
-            @media (min-width: 640px) {
-                .tltb-sheet {
-                    border-radius: 20px;
-                }
-            }
-            .tltb-cat-pills {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 5px;
-            }
-            .tltb-cat-pill {
-                border: 1px solid var(--tltb-border-soft);
-                background: var(--tltb-bg);
-                color: var(--tltb-muted);
-                border-radius: 9px;
-                padding: 5px 9px;
-                font-family: inherit;
-                font-size: 11px;
-                font-weight: 800;
-                cursor: pointer;
-            }
-            .tltb-cat-pill.active {
-                color: #06140e;
-                border-color: transparent;
-            }
-
-            /* Toast */
-            #tltb-toast {
-                position: fixed;
-                top: 14px;
-                left: 50%;
-                transform: translateX(-50%);
-                z-index: 2147483600;
-                background: #14261f;
-                color: #6ee7b7;
-                border: 1px solid #2d5a47;
-                padding: 7px 16px;
-                border-radius: 999px;
-                font-family: 'Vazirmatn', sans-serif;
-                font-size: 11.5px;
-                font-weight: 800;
-                box-shadow: 0 8px 24px rgba(0,0,0,0.45);
-                pointer-events: none;
-                max-width: 92vw;
-                text-align: center;
-            }
-        `;
-        document.head.appendChild(style);
-    }
-
-    /* ==================== رندر رابط کاربری ==================== */
-
-    function escapeHtml(str) {
-        return String(str || '')
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
-    }
+    /* ==================== رندر Toast و اجزای صفحه اصلی ==================== */
 
     function renderToast() {
         let el = document.getElementById('tltb-toast');
@@ -2067,19 +7,20 @@
             return;
         }
         if (!el) {
-            el = document.createElement('div');
+            el = document.createElement('aside');
             el.id = 'tltb-toast';
+            el.setAttribute('role', 'status');
             document.body.appendChild(el);
         }
         el.textContent = uiState.toastMsg;
     }
 
-    function renderWeekHeaderAndDays() {
+    function renderTopHeaderAndWeek() {
         const todayISO = getTehranTodayISO();
-        const startInfo = getPersianDateInfo(uiState.weekStartISO);
-        const endInfo = getPersianDateInfo(addDaysISO(uiState.weekStartISO, 6));
+        const selInfo = getPersianDateInfo(uiState.selectedDate);
+        const isTodaySelected = uiState.selectedDate === todayISO;
 
-        const daysHtml = WEEKDAYS_FA.map((dayName, idx) => {
+        const daysHtml = WEEKDAYS_SHORT_FA.map((shortName, idx) => {
             const dateISO = addDaysISO(uiState.weekStartISO, idx);
             const info = getPersianDateInfo(dateISO);
             const hasBlocks = uiState.store.blocks.some(b => b.date === dateISO);
@@ -2087,8 +28,11 @@
             const isToday = todayISO === dateISO;
 
             return `
-                <button type="button" class="tltb-day-pill ${hasBlocks ? 'has-blocks' : ''} ${isSelected ? 'selected' : ''} ${isToday ? 'is-today' : ''}" data-select-date="${dateISO}">
-                    <span class="d-name">${dayName}</span>
+                <button type="button"
+                    class="tltb-day-pill ${hasBlocks ? 'has-blocks' : ''} ${isSelected ? 'selected' : ''} ${isToday ? 'is-today' : ''}"
+                    data-select-date="${dateISO}"
+                    aria-label="${WEEKDAYS_FA[idx]} ${info.shortDate}">
+                    <span class="d-name">${shortName}</span>
                     <span class="d-num">${info.dayNum}</span>
                     <span class="d-dot"></span>
                 </button>
@@ -2096,112 +40,115 @@
         }).join('');
 
         return `
-            <div class="tltb-card">
-                <div class="tltb-week-nav">
-                    <button type="button" class="tltb-pill-btn" data-nav-week="-7">‹ هفته قبل</button>
-                    <span class="tltb-week-label">${startInfo.shortDate} تا ${endInfo.shortDate}</span>
-                    <button type="button" class="tltb-pill-btn" data-nav-week="7">هفته بعد ›</button>
+            <header class="tltb-topbar">
+                <div class="tltb-top-row">
+                    <div class="tltb-date-head">
+                        <h2 class="tltb-date-title">${selInfo.weekday}، ${selInfo.shortDate}</h2>
+                    </div>
+                    <div class="tltb-top-btns">
+                        ${!isTodaySelected ? `<button type="button" class="tltb-btn is-sm is-active" data-jump-today="1">امروز</button>` : ''}
+                        <button type="button" class="tltb-btn is-sm" data-open-tools="paste" aria-label="ابزارها و نماها">⋯ ابزار</button>
+                        <button type="button" class="tltb-icon-circle" data-close-planner="1" aria-label="بستن تایم‌بلاک">×</button>
+                    </div>
                 </div>
-                <div class="tltb-days-grid">${daysHtml}</div>
+                <div class="tltb-week-bar">
+                    <button type="button" class="tltb-week-arrow" data-nav-week="-7" aria-label="هفته قبل">‹</button>
+                    <div class="tltb-days-grid">${daysHtml}</div>
+                    <button type="button" class="tltb-week-arrow" data-nav-week="7" aria-label="هفته بعد">›</button>
+                </div>
+            </header>
+        `;
+    }
+
+    function renderSummaryStrip(dayBlocks) {
+        const doneCount = dayBlocks.filter(b => b.done).length;
+        const totalMins = dayBlocks.reduce((acc, b) => {
+            if (b.start !== null && b.end !== null && b.end > b.start) return acc + (b.end - b.start);
+            return acc;
+        }, 0);
+
+        const viewLabel = uiState.viewMode === 'week'
+            ? 'نمای روز'
+            : (uiState.daySubView === 'list' ? 'محور ساعتی' : 'نمای لیست');
+
+        return `
+            <div class="tltb-summary-bar">
+                <div style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                    <strong><span class="tltb-num">${doneCount}/${dayBlocks.length}</span></strong> کار
+                    ${totalMins > 0 ? ` · <strong>${formatDurationFa(totalMins)}</strong>` : ''}
+                </div>
+                <button type="button" class="tltb-view-pill" data-quick-toggle-view="1">${viewLabel}</button>
             </div>
         `;
     }
 
-    function renderDominoSection(dayBlocks) {
+    function renderDominoChip(dayBlocks) {
         const domino = dayBlocks.find(b => b.domino);
-        if (!domino) {
-            if (!dayBlocks.length) return '';
-            return `
-                <div class="tltb-card" style="display:flex; align-items:center; justify-content:space-between; gap:8px; border-style:dashed;">
-                    <span style="font-size:11.5px; color:var(--tltb-muted);">
-                        ⭐ هنوز <strong>سنگ بزرگ امروز</strong> انتخاب نشده است.
-                    </span>
-                    <button type="button" class="tltb-pill-btn" data-set-first-domino="1">انتخاب اولین کار</button>
-                </div>
-            `;
-        }
-
-        const hasTime = domino.start !== null && domino.end !== null;
-        const timeRange = hasTime ? `${minutesToHHMM(domino.start)} - ${minutesToHHMM(domino.end)}` : 'بدون ساعت';
-        const durText = hasTime ? formatDurationEn(domino.end - domino.start) : '';
-
+        if (!domino) return '';
         return `
-            <div class="tltb-domino-card" data-card-select="${domino.id}">
-                <div style="display:flex; align-items:center; gap:8px; flex:1; min-width:0;">
-                    <button type="button" class="tltb-check-btn ${domino.done ? 'checked' : ''}" data-toggle-done="${domino.id}">✓</button>
-                    <div style="min-width:0; flex:1;">
-                        <div class="tltb-domino-badge">
-                            <span>⭐ سنگ بزرگ روز · <span class="tltb-num">${timeRange}</span></span>
-                            ${durText ? `<span style="opacity:0.78; font-weight:600;">(${durText})</span>` : ''}
-                        </div>
-                        <div class="tltb-blk-title" style="${domino.done ? 'text-decoration:line-through; opacity:0.65;' : ''}">${escapeHtml(domino.title)}</div>
-                        ${domino.note ? `<div style="font-size:10.5px; color:var(--tltb-muted); margin-top:2px;">${escapeHtml(domino.note)}</div>` : ''}
-                    </div>
-                </div>
-                <div class="tltb-blk-actions">
-                    <button type="button" class="tltb-icon-btn edit-accent" data-edit-block="${domino.id}" title="ویرایش">✎</button>
-                    <button type="button" class="tltb-icon-btn domino-on" data-toggle-domino="${domino.id}" title="لغو سنگ بزرگ">⭐</button>
-                </div>
-            </div>
+            <button type="button" class="tltb-domino-strip" data-edit-block="${domino.id}">
+                <span class="tltb-domino-label">⭐ سنگ بزرگ:</span>
+                <span class="tltb-domino-title" style="${domino.done ? 'text-decoration:line-through; opacity:0.65;' : ''}">${escapeHtml(domino.title)}</span>
+                <span style="font-size:11px; color:var(--m-accent); font-weight:800;">ویرایش</span>
+            </button>
         `;
     }
 
-    function renderBlockCard(b, index, totalCount) {
+    function renderBlockCard(b) {
         const cat = CATEGORIES[b.category] || CATEGORIES.deep;
-        const hasTime = b.start !== null && b.end !== null;
-        const timeRangeStr = hasTime ? `${minutesToHHMM(b.start)} - ${minutesToHHMM(b.end)}` : 'بدون ساعت';
-        const durStr = hasTime ? formatDurationEn(b.end - b.start) : '';
-        const noteOpen = Boolean(uiState.expandedNotes[b.id]);
-        const menuOpen = uiState.openActionMenuId === b.id;
-
-        const cardBgTint = hexToRgba(b.color, 0.09);
-        const cardBorderTint = hexToRgba(b.color, 0.28);
+        const hasTime = b.start !== null && b.end !== null && b.end > b.start;
+        const timeRange = hasTime ? `${minutesToHHMM(b.start)}–${minutesToHHMM(b.end)}` : 'بدون ساعت';
+        const durChip = hasTime ? formatCompactDuration(b.end - b.start) : '';
+        const bgAlpha = isDayTheme() ? 0.14 : 0.17;
+        const borderAlpha = isDayTheme() ? 0.36 : 0.38;
 
         return `
-            <div class="tltb-block-wrap ${b.done ? 'is-done' : ''} ${menuOpen ? 'is-selected' : ''}"
-                 style="background-color:${cardBgTint}; border-color:${cardBorderTint}; border-right-color:${escapeHtml(b.color)};">
-                <div class="tltb-block-row" data-card-select="${b.id}">
-                    <button type="button" class="tltb-check-btn ${b.done ? 'checked' : ''}" data-toggle-done="${b.id}" aria-label="انجام شد">✓</button>
-                    <div class="tltb-blk-main">
-                        <div class="tltb-blk-top">
-                            <span class="tltb-time-range">${timeRangeStr}</span>
-                            ${durStr ? `<span class="tltb-duration-tag">${durStr}</span>` : ''}
-                            <span class="tltb-cat-badge" style="background:${hexToRgba(b.color, 0.18)}; color:${b.color};">${cat.icon} ${cat.short}</span>
-                        </div>
-                        <p class="tltb-blk-title">${escapeHtml(b.title)}</p>
-                        ${b.note && noteOpen ? `<div class="tltb-blk-note">${escapeHtml(b.note)}</div>` : ''}
+            <div class="tltb-block-card ${b.done ? 'is-done' : ''}"
+                 data-edit-block="${b.id}"
+                 style="background-color:${hexToRgba(b.color, bgAlpha)}; border-color:${hexToRgba(b.color, borderAlpha)}; border-right-color:${escapeHtml(b.color)};">
+                <button type="button" class="tltb-check-hit" data-toggle-done="${b.id}" aria-label="تغییر وضعیت انجام">
+                    <span class="tltb-check-box ${b.done ? 'checked' : ''}">✓</span>
+                </button>
+                <div class="tltb-blk-body">
+                    <div class="tltb-blk-top">
+                        <span class="tltb-blk-time">${timeRange}</span>
+                        <span class="tltb-blk-badges">
+                            ${b.domino ? `<span title="سنگ بزرگ روز" style="font-size:12px;">⭐</span>` : ''}
+                            <span style="font-size:11.5px;" title="${escapeHtml(cat.label)}">${cat.icon}</span>
+                            ${durChip ? `<span class="tltb-dur-chip tltb-num">${durChip}</span>` : ''}
+                        </span>
                     </div>
-                    <div class="tltb-blk-actions">
-                        <button type="button" class="tltb-icon-btn ${b.domino ? 'domino-on' : ''}" data-toggle-domino="${b.id}" title="سنگ بزرگ روز">${b.domino ? '⭐' : '☆'}</button>
-                        <button type="button" class="tltb-icon-btn ${menuOpen ? 'menu-open' : ''}" data-toggle-menu="${b.id}" title="ابزارها">⋯</button>
-                    </div>
+                    <p class="tltb-blk-title">${escapeHtml(b.title)}</p>
+                    ${b.note ? `<p class="tltb-blk-note-preview">${escapeHtml(b.note)}</p>` : ''}
                 </div>
-                ${menuOpen ? `
-                    <div class="tltb-drawer-actions">
-                        <div class="tltb-act-group">
-                            <button type="button" class="tltb-icon-btn edit-accent" data-edit-block="${b.id}" title="ویرایش">✎ ویرایش</button>
-                            <button type="button" class="tltb-icon-btn" data-move-block="${b.id}:-1" ${index === 0 ? 'disabled' : ''} title="بالا">↑</button>
-                            <button type="button" class="tltb-icon-btn" data-move-block="${b.id}:1" ${index === totalCount - 1 ? 'disabled' : ''} title="پایین">↓</button>
-                            ${hasTime ? `<button type="button" class="tltb-icon-btn tltb-num" data-nudge-block="${b.id}:-15" title="15 دقیقه جلوتر">-15</button>` : ''}
-                            ${hasTime ? `<button type="button" class="tltb-icon-btn tltb-num" data-nudge-block="${b.id}:15" title="15 دقیقه عقب‌تر">+15</button>` : ''}
-                        </div>
-                        <div class="tltb-act-group">
-                            ${b.note ? `<button type="button" class="tltb-icon-btn" data-toggle-note="${b.id}" title="توضیحات">${noteOpen ? 'بستن متن' : '📝 متن'}</button>` : ''}
-                            <button type="button" class="tltb-icon-btn" data-send-single-timer="${b.id}" title="ارسال به صف تایمر">⏱️ تایمر</button>
-                            <button type="button" class="tltb-icon-btn" style="color:var(--tltb-danger);" data-del-block="${b.id}" title="حذف">🗑️</button>
-                        </div>
-                    </div>
-                ` : ''}
             </div>
         `;
     }
 
     function renderNowOverlayHtml(percent, nowMins) {
-        const clampedPct = Math.max(10, Math.min(90, Math.round(percent)));
+        const clampedPct = Math.max(12, Math.min(88, Math.round(percent)));
         return `
             <div class="tltb-now-overlay" style="top:${clampedPct}%;">
                 <div class="tltb-now-overlay-bar"></div>
                 <span class="tltb-now-overlay-pill tltb-num">الان ${minutesToHHMM(nowMins)}</span>
+            </div>
+        `;
+    }
+
+    function renderEmptyDayState() {
+        const info = getPersianDateInfo(uiState.selectedDate);
+        return `
+            <div class="tltb-empty">
+                <div style="font-size:14px; font-weight:800; color:var(--m-text); margin-bottom:6px;">
+                    برنامه ${info.weekday} (${info.shortDate}) خالی است
+                </div>
+                <p style="margin:0 0 14px 0; font-size:12px; color:var(--m-muted); line-height:1.7;">
+                    اولین تایم‌بلاک را اضافه کن یا متن برنامه‌ات را یک‌جا پیست کن.
+                </p>
+                <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">
+                    <button type="button" class="tltb-btn is-primary" data-open-add="1">+ افزودن بلوک</button>
+                    <button type="button" class="tltb-btn" data-open-tools="paste">📋 پیست از متن</button>
+                </div>
             </div>
         `;
     }
@@ -2212,9 +159,7 @@
         const isToday = uiState.selectedDate === getTehranTodayISO();
         const nowMins = getTehranNowMinutes();
 
-        if (!timed.length && !untimed.length) {
-            return renderEmptyDayState();
-        }
+        if (!timed.length && !untimed.length) return renderEmptyDayState();
 
         let html = '<div class="tltb-timeline">';
         let prevEnd = null;
@@ -2224,8 +169,7 @@
             if (prevEnd !== null && b.start > prevEnd) {
                 const gapMins = b.start - prevEnd;
                 const nowInGap = isToday && !nowRendered && nowMins > prevEnd && nowMins < b.start;
-
-                if (gapMins >= 15) {
+                if (gapMins >= 20) {
                     const gapPct = nowInGap ? ((nowMins - prevEnd) / gapMins) * 100 : 0;
                     if (nowInGap) nowRendered = true;
                     html += `
@@ -2235,10 +179,10 @@
                                 <span class="tltb-tl-rail"></span>
                             </div>
                             <div class="tltb-tl-host">
-                                <div class="tltb-free-slot" data-add-at-slot="${prevEnd}:${b.start}" title="کلیک برای پر کردن این وقت آزاد">
-                                    <span>✨ ${formatDurationEn(gapMins)} وقت آزاد</span>
-                                    <span style="font-weight:800;">+ افزودن</span>
-                                </div>
+                                <button type="button" class="tltb-free-slot" data-add-at-slot="${prevEnd}:${b.start}">
+                                    <span>${formatDurationFa(gapMins)} آزاد</span>
+                                    <span>+ افزودن</span>
+                                </button>
                                 ${nowInGap ? renderNowOverlayHtml(gapPct, nowMins) : ''}
                             </div>
                         </div>
@@ -2254,9 +198,9 @@
                 html += `<div class="tltb-now-line">الان (<span class="tltb-num">${minutesToHHMM(nowMins)}</span>)</div>`;
             }
 
-            const nowInsideBlock = isToday && !nowRendered && nowMins >= b.start && nowMins <= b.end;
+            const nowInside = isToday && !nowRendered && nowMins >= b.start && nowMins <= b.end;
             let insidePct = 50;
-            if (nowInsideBlock) {
+            if (nowInside) {
                 nowRendered = true;
                 insidePct = ((nowMins - b.start) / Math.max(1, b.end - b.start)) * 100;
             }
@@ -2268,8 +212,8 @@
                         ${i < timed.length - 1 ? '<span class="tltb-tl-rail"></span>' : ''}
                     </div>
                     <div class="tltb-tl-host">
-                        ${renderBlockCard(b, i, timed.length)}
-                        ${nowInsideBlock ? renderNowOverlayHtml(insidePct, nowMins) : ''}
+                        ${renderBlockCard(b)}
+                        ${nowInside ? renderNowOverlayHtml(insidePct, nowMins) : ''}
                     </div>
                 </div>
             `;
@@ -2279,118 +223,52 @@
         if (isToday && !nowRendered) {
             html += `<div class="tltb-now-line">الان (<span class="tltb-num">${minutesToHHMM(nowMins)}</span>)</div>`;
         }
-
         html += '</div>';
 
         if (untimed.length) {
             html += `
-                <div style="margin-top:9px;">
-                    <div style="font-size:10.5px; font-weight:800; color:var(--tltb-muted); margin-bottom:5px;">کارهای بدون ساعت مشخص:</div>
-                    <div class="tltb-block-list">${untimed.map((b, idx) => renderBlockCard(b, idx, untimed.length)).join('')}</div>
+                <div style="margin-top:10px;">
+                    <div class="tltb-label">بدون ساعت مشخص</div>
+                    <div class="tltb-block-list">${untimed.map(renderBlockCard).join('')}</div>
                 </div>
             `;
         }
-
         return html;
     }
 
-    function renderEmptyDayState() {
-        const info = getPersianDateInfo(uiState.selectedDate);
-        return `
-            <div style="text-align:center; padding:22px 12px; border:1px dashed var(--tltb-border-soft); border-radius:13px;">
-                <div style="font-size:22px; margin-bottom:4px;">🌿</div>
-                <div style="font-size:13px; font-weight:900; color:var(--tltb-text);">برنامه ${info.weekday} (${info.shortDate}) هنوز خالی است</div>
-                <p style="font-size:11px; color:var(--tltb-muted); margin:5px auto 12px auto; max-width:320px; line-height:1.6;">
-                    یک «سنگ بزرگ» و چند تایم‌بلاک کوتاه بچین، یا برنامه متنی را یک‌جا پیست کن.
-                </p>
-                <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:6px;">
-                    <button type="button" class="tltb-pill-btn accent" data-open-add="1">+ ساخت اولین تایم‌بلاک</button>
-                    <button type="button" class="tltb-pill-btn" data-open-acc="paste">📋 چسباندن از متن</button>
-                </div>
-            </div>
-        `;
-    }
-
-    function renderDayView() {
-        const dayBlocks = getBlocksForDate(uiState.selectedDate);
-        const info = getPersianDateInfo(uiState.selectedDate);
-        const doneCount = dayBlocks.filter(b => b.done).length;
-
-        const delayHtml = uiState.delayOpen ? `
-            <div style="background:var(--tltb-bg); border:1px solid var(--tltb-border); border-radius:11px; padding:8px; margin-bottom:8px; display:flex; flex-direction:column; gap:7px;">
-                <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
-                    <span style="font-size:11px; font-weight:800;">جابه‌جایی دسته‌ای کارهای مانده امروز:</span>
-                    <button type="button" class="tltb-pill-btn" data-toggle-delay="0">بستن</button>
-                </div>
-                <div style="display:flex; gap:4px; flex-wrap:wrap;">
-                    ${[-30, -15, 15, 30, 45, 60].map(m => `<button type="button" class="tltb-pill-btn tltb-num" data-exec-delay="${m}">${m > 0 ? `+${m}` : `${m}`}m</button>`).join('')}
-                </div>
-                <div style="display:flex; align-items:center; gap:6px;">
-                    <input type="number" id="tltb-custom-delay-input" class="tltb-input tltb-num" style="max-width:100px; text-align:center; padding:5px 8px;" min="1" max="600" placeholder="دقیقه" value="${escapeHtml(uiState.customDelayInput)}" />
-                    <button type="button" class="tltb-pill-btn accent" data-exec-custom-delay="1">عقب (+)</button>
-                    <button type="button" class="tltb-pill-btn" data-exec-custom-delay="-1">جلو (-)</button>
-                </div>
-            </div>
-        ` : '';
-
-        const mainBody = !dayBlocks.length
-            ? renderEmptyDayState()
-            : (uiState.daySubView === 'timeline'
-                ? renderHourlyTimeline(dayBlocks)
-                : `<div class="tltb-block-list">${dayBlocks.map((b, idx) => renderBlockCard(b, idx, dayBlocks.length)).join('')}</div>`);
-
-        return `
-            ${renderDominoSection(dayBlocks)}
-
-            <div class="tltb-card">
-                <div class="tltb-section-head">
-                    <div>
-                        <span style="font-size:13px; font-weight:900; color:var(--tltb-text);">${info.weekday} · ${info.fullDate}</span>
-                        <span style="font-size:10.5px; color:var(--tltb-muted); margin-right:6px;">(<span class="tltb-num">${doneCount}/${dayBlocks.length}</span> انجام‌شده)</span>
-                    </div>
-                    <div style="display:flex; align-items:center; gap:5px;">
-                        ${dayBlocks.some(b => !b.done && b.start !== null) ? `<button type="button" class="tltb-pill-btn" data-toggle-delay="1" title="تأخیر یا جلو انداختن دسته‌ای">⏳ جابه‌جایی</button>` : ''}
-                        <div class="tltb-segmented">
-                            <button type="button" class="tltb-seg-btn ${uiState.daySubView === 'list' ? 'active' : ''}" data-subview="list">لیست</button>
-                            <button type="button" class="tltb-seg-btn ${uiState.daySubView === 'timeline' ? 'active' : ''}" data-subview="timeline">محور ساعتی</button>
-                        </div>
-                    </div>
-                </div>
-                ${delayHtml}
-                ${mainBody}
-            </div>
-        `;
+    function renderDayView(dayBlocks) {
+        if (!dayBlocks.length) return renderEmptyDayState();
+        const body = uiState.daySubView === 'timeline'
+            ? renderHourlyTimeline(dayBlocks)
+            : `<div class="tltb-block-list">${dayBlocks.map(renderBlockCard).join('')}</div>`;
+        return `${renderDominoChip(dayBlocks)}${body}`;
     }
 
     function renderWeekOverview() {
-        const cards = WEEKDAYS_FA.map((dayName, idx) => {
+        return WEEKDAYS_FA.map((dayName, idx) => {
             const dateISO = addDaysISO(uiState.weekStartISO, idx);
             const info = getPersianDateInfo(dateISO);
             const blocks = getBlocksForDate(dateISO);
             const domino = blocks.find(b => b.domino);
-            const studyMins = blocks.reduce((acc, b) => {
-                if (!CATEGORIES[b.category]?.studyRelevant || b.start === null || b.end === null) return acc;
-                return acc + (b.end - b.start);
-            }, 0);
+            const totalMins = blocks.reduce((acc, b) => (b.start !== null && b.end !== null ? acc + (b.end - b.start) : acc), 0);
 
             return `
-                <div class="tltb-card" style="cursor:pointer;" data-jump-day="${dateISO}">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                        <strong style="font-size:13px; color:var(--tltb-accent);">${dayName} · ${info.shortDate}</strong>
-                        <span style="font-size:10.5px; color:var(--tltb-muted);">${blocks.length} بلاک · ${formatDurationEn(studyMins)} مطالعه</span>
+                <button type="button" class="tltb-week-card" data-jump-day="${dateISO}">
+                    <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
+                        <strong style="font-size:13.5px; color:var(--m-accent);">${dayName} · ${info.shortDate}</strong>
+                        <span style="font-size:11.5px; color:var(--m-muted);">${blocks.length} کار · ${formatDurationFa(totalMins)}</span>
                     </div>
-                    ${domino
-                        ? `<div style="font-size:11.5px; font-weight:700;">⭐ سنگ بزرگ: ${escapeHtml(domino.title)}</div>`
-                        : `<div style="font-size:11px; color:var(--tltb-muted);">${blocks.length ? `${blocks.slice(0, 2).map(b => escapeHtml(b.title)).join('، ')}` : 'بدون برنامه'}</div>`
-                    }
-                </div>
+                    <div style="font-size:12px; color:var(--m-text); opacity:0.85;">
+                        ${domino
+                            ? `⭐ ${escapeHtml(domino.title)}`
+                            : (blocks.length ? blocks.slice(0, 2).map(b => escapeHtml(b.title)).join(' · ') : 'بدون برنامه')}
+                    </div>
+                </button>
             `;
         }).join('');
-
-        return `<div style="display:flex; flex-direction:column; gap:7px;">${cards}</div>`;
     }
 
-    /* ==================== نمودار SVG تعادل انرژی ==================== */
+    /* ==================== نمودار تعادل انرژی (داخل کشوی ابزار) ==================== */
 
     function renderEnergyChartHtml(dayBlocks) {
         const minsByCat = { deep: 0, general: 0, recovery: 0, growth: 0, health: 0 };
@@ -2405,7 +283,7 @@
         });
 
         const radius = 76;
-        const arcLen = Math.PI * radius; // ~238.76
+        const arcLen = Math.PI * radius;
         const activeCats = Object.values(CATEGORIES).filter(c => minsByCat[c.id] > 0);
         const gapSize = activeCats.length > 1 ? 2.2 : 0;
 
@@ -2416,10 +294,7 @@
             const drawLen = Math.max(2, rawLen - gapSize);
             const path = `
                 <path d="M 24 98 A 76 76 0 0 1 176 98"
-                      fill="none"
-                      stroke="${c.defaultColor}"
-                      stroke-width="15"
-                      stroke-linecap="butt"
+                      fill="none" stroke="${c.defaultColor}" stroke-width="15"
                       stroke-dasharray="${drawLen.toFixed(2)} ${(arcLen * 2).toFixed(2)}"
                       stroke-dashoffset="${(-offset).toFixed(2)}" />
             `;
@@ -2427,24 +302,17 @@
             return path;
         }).join('');
 
-        // پیام وضعیت هوشمند
         const studyMins = minsByCat.deep + minsByCat.general;
         const deepPct = totalMins > 0 ? Math.round((minsByCat.deep / totalMins) * 100) : 0;
         const recPct = totalMins > 0 ? Math.round((minsByCat.recovery / totalMins) * 100) : 0;
 
         let statusText = 'هنوز تایم‌بلاک زمان‌داری برای تحلیل انرژی ثبت نشده است.';
         if (totalMins > 0) {
-            if (studyMins >= 180 && recPct < 10) {
-                statusText = '⚠️ استراحت کم است؛ بین پارت‌های سنگین کمی ریکاوری اضافه کن.';
-            } else if (deepPct > 70 && totalMins >= 240) {
-                statusText = '🔥 فشار کار عمیق بالاست؛ برای حفظ راندمان، استراحت و تنوع بگذار.';
-            } else if (studyMins === 0) {
-                statusText = '📌 هنوز پارت درسی ثبت نشده؛ حداقل یک سنگ بزرگ مطالعاتی اضافه کن.';
-            } else if (recPct >= 10 && studyMins >= 120) {
-                statusText = '✅ تعادل انرژی و مطالعه امروز عالی و پایدار است.';
-            } else {
-                statusText = '🌿 ترکیب انرژی قابل قبول است؛ به زمان‌بندی استراحت‌ها پایبند بمان.';
-            }
+            if (studyMins >= 180 && recPct < 10) statusText = 'استراحت کم است؛ بین پارت‌های سنگین کمی ریکاوری اضافه کن.';
+            else if (deepPct > 70 && totalMins >= 240) statusText = 'فشار کار عمیق بالاست؛ برای حفظ تمرکز کمی تنوع یا استراحت بگذار.';
+            else if (studyMins === 0) statusText = 'هنوز پارت مطالعاتی زمان‌دار ثبت نشده است.';
+            else if (recPct >= 10 && studyMins >= 120) statusText = 'تعادل انرژی و مطالعه این روز عالی و پایدار است.';
+            else statusText = 'ترکیب انرژی متعادل است؛ به استراحت‌های کوتاه پایبند بمان.';
         }
 
         const legendRows = Object.values(CATEGORIES).map(c => {
@@ -2454,14 +322,14 @@
                 <div class="tltb-energy-row">
                     <div class="tltb-energy-row-head">
                         <span style="display:inline-flex; align-items:center; gap:6px; font-weight:700;">
-                            <span class="tltb-energy-dot" style="background:${c.defaultColor};"></span>
+                            <span style="width:9px; height:9px; border-radius:50%; background:${c.defaultColor}; display:inline-block;"></span>
                             <span>${c.icon} ${c.short}</span>
                         </span>
-                        <span class="tltb-num" style="color:var(--tltb-muted); font-size:10.5px;">
-                            <strong style="color:var(--tltb-text);">${mins}m</strong> · ${pct}%
+                        <span class="tltb-num" style="color:var(--m-muted);">
+                            <strong style="color:var(--m-text);">${mins}m</strong> · ${pct}%
                         </span>
                     </div>
-                    <div style="height:5px; background:var(--tltb-bg); border-radius:99px; overflow:hidden;">
+                    <div style="height:6px; background:var(--m-inset); border-radius:99px; overflow:hidden;">
                         <div style="height:100%; width:${pct}%; background:${c.defaultColor}; border-radius:99px;"></div>
                     </div>
                 </div>
@@ -2472,240 +340,237 @@
             <div class="tltb-energy-wrap">
                 <div class="tltb-gauge-box">
                     <svg viewBox="0 0 200 112" width="210" height="116" aria-label="نمودار تعادل انرژی">
-                        <path d="M 24 98 A 76 76 0 0 1 176 98"
-                              fill="none"
-                              stroke="rgba(45, 90, 71, 0.35)"
-                              stroke-width="15"
-                              stroke-linecap="round" />
+                        <path d="M 24 98 A 76 76 0 0 1 176 98" fill="none" stroke="var(--m-border)" stroke-width="15" stroke-linecap="round" />
                         ${segmentsSvg}
                     </svg>
                     <div class="tltb-gauge-center">
                         <div class="tltb-gauge-total tltb-num">${formatShortDurationEn(totalMins)}</div>
-                        <div class="tltb-gauge-sub">مجموع زمان‌بندی (${totalMins} دقیقه)</div>
+                        <div class="tltb-gauge-sub">مجموع (${totalMins} دقیقه)</div>
                     </div>
                 </div>
-
                 <div class="tltb-energy-status">${statusText}</div>
                 <div class="tltb-energy-legend">${legendRows}</div>
             </div>
         `;
     }
 
-    /* ==================== بخش‌های جمع‌شونده پایین صفحه ==================== */
+    /* ==================== Bottom Sheet لایه دوم: کشوی «⋯ ابزار» ==================== */
 
-    function renderAccordions() {
-        const dayBlocks = getBlocksForDate(uiState.selectedDate);
-        const selectedInfo = getPersianDateInfo(uiState.selectedDate);
-        const reviewData = uiState.store.finalized[uiState.selectedDate] || { note: '', completedAt: null };
+    function renderToolsSheet(dayBlocks) {
+        if (!uiState.toolsOpen) return '';
+        const selInfo = getPersianDateInfo(uiState.selectedDate);
         const studyBlocks = dayBlocks.filter(b => CATEGORIES[b.category]?.studyRelevant);
+        const reviewData = uiState.store.finalized[uiState.selectedDate] || { note: '' };
 
-        // پیش‌نمایش هوشمند پیست متن با چک‌باکس انتخاب و هشدار قرمز
-        let previewHtml = '';
-        if (uiState.pastePreview && Array.isArray(uiState.pastePreview.blocks)) {
-            const items = uiState.pastePreview.blocks;
-            const checkedCount = items.filter(b => b.selected).length;
-            const targetISO = resolveTargetDateFromMode(uiState.pasteTargetMode);
-            const targetInfo = getPersianDateInfo(targetISO);
-            const modeText = uiState.pasteApplyMode === 'replace' ? 'جایگزینی کامل' : 'اضافه کردن';
+        let tabContent = '';
 
-            previewHtml = `
-                <div class="tltb-preview-box">
-                    <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
-                        <span style="font-size:11px; font-weight:900; color:var(--tltb-accent);">
-                            پیش‌نمایش (${checkedCount}/${items.length} انتخاب‌شده) · ${targetInfo.weekday} ${targetInfo.shortDate}
-                        </span>
-                        <div style="display:flex; gap:4px;">
-                            <button type="button" class="tltb-pill-btn" data-paste-select-all="1">همه</button>
-                            <button type="button" class="tltb-pill-btn" data-paste-select-all="0">هیچ‌کدام</button>
+        if (uiState.activeTool === 'paste') {
+            let previewHtml = '';
+            if (uiState.pastePreview && Array.isArray(uiState.pastePreview.blocks)) {
+                const items = uiState.pastePreview.blocks;
+                const checkedCount = items.filter(b => b.selected).length;
+                const targetInfo = getPersianDateInfo(resolveTargetDateFromMode(uiState.pasteTargetMode));
+                const modeText = uiState.pasteApplyMode === 'replace' ? 'جایگزینی' : 'اضافه کردن';
+
+                previewHtml = `
+                    <div class="tltb-preview-box">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                            <span style="font-size:11.5px; font-weight:800; color:var(--m-accent);">
+                                پیش‌نمایش (${checkedCount}/${items.length}) · ${targetInfo.weekday} ${targetInfo.shortDate}
+                            </span>
+                            <div style="display:flex; gap:5px;">
+                                <button type="button" class="tltb-btn is-sm" data-paste-select-all="1">همه</button>
+                                <button type="button" class="tltb-btn is-sm" data-paste-select-all="0">هیچ‌کدام</button>
+                            </div>
+                        </div>
+                        ${items.map((b, idx) => {
+                            const tLabel = (b.start !== null && b.end !== null) ? `${minutesToHHMM(b.start)}–${minutesToHHMM(b.end)}` : 'بدون ساعت';
+                            return `
+                                <label class="tltb-preview-item ${b.hasError ? 'is-warn' : ''} ${!b.selected ? 'is-unchecked' : ''}"
+                                       style="border-right-color:${b.color}; background:${b.hasError ? '' : hexToRgba(b.color, 0.1)};">
+                                    <input type="checkbox" data-paste-chk="${idx}" ${b.selected ? 'checked' : ''} style="margin-top:3px;" />
+                                    <div style="flex:1; min-width:0;">
+                                        <div><strong class="tltb-num">${tLabel}</strong> · ${escapeHtml(b.title || '(بدون عنوان)')}</div>
+                                        ${b.warnings && b.warnings.length ? `<div style="font-size:11px; color:var(--m-danger); margin-top:2px;">⚠️ ${escapeHtml(b.warnings.join(' · '))}</div>` : ''}
+                                    </div>
+                                </label>
+                            `;
+                        }).join('')}
+                        <button type="button" class="tltb-btn is-primary" style="width:100%;" data-apply-paste="1">
+                            اعمال ${checkedCount} پارت (${modeText} + بکاپ)
+                        </button>
+                    </div>
+                `;
+            }
+
+            tabContent = `
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                    <textarea id="tltb-paste-textarea" class="tltb-textarea" rows="5" placeholder="مثال:&#10;شنبه جایگزین&#10;07:15 تا 08:45 | حسابان ۲ | دسته: عمیق | سنگ بزرگ&#10;09:00 تا 10:15 | فیزیک ۳ | تست فصل ۲">${escapeHtml(uiState.pasteRaw)}</textarea>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                        <div>
+                            <label class="tltb-label">روز هدف</label>
+                            <select id="tltb-paste-target" class="tltb-select">${getDaySelectorOptionsHtml(uiState.pasteTargetMode, true)}</select>
+                        </div>
+                        <div>
+                            <label class="tltb-label">حالت اعمال</label>
+                            <select id="tltb-paste-mode" class="tltb-select">
+                                <option value="replace" ${uiState.pasteApplyMode === 'replace' ? 'selected' : ''}>جایگزینی همان روز</option>
+                                <option value="append" ${uiState.pasteApplyMode === 'append' ? 'selected' : ''}>اضافه به همان روز</option>
+                            </select>
                         </div>
                     </div>
-
-                    ${items.map((b, idx) => {
-                        const timeLabel = (b.start !== null && b.end !== null)
-                            ? `${minutesToHHMM(b.start)} - ${minutesToHHMM(b.end)}`
-                            : 'بدون ساعت';
-                        const bg = b.hasError ? '' : `background:${hexToRgba(b.color, 0.08)};`;
-                        return `
-                            <label class="tltb-preview-item ${b.hasError ? 'is-warn' : ''} ${!b.selected ? 'is-unchecked' : ''}"
-                                   style="border-right-color:${b.color}; ${bg}">
-                                <input type="checkbox" data-paste-chk="${idx}" ${b.selected ? 'checked' : ''} style="margin-top:2px;" />
-                                <div style="flex:1; min-width:0;">
-                                    <div>
-                                        <strong class="tltb-num">${timeLabel}</strong>
-                                        <span> | ${escapeHtml(b.title || '(بدون عنوان)')}</span>
-                                        <span style="color:${b.color}; font-weight:700;"> (${CATEGORIES[b.category].short})</span>
-                                        ${b.domino ? `<span style="color:#fbbf24; font-weight:800;"> ⭐ سنگ بزرگ</span>` : ''}
+                    <button type="button" class="tltb-btn is-active" style="width:100%;" data-preview-paste="1">🔍 پیش‌نمایش و بررسی متن</button>
+                    ${previewHtml}
+                </div>
+            `;
+        } else if (uiState.activeTool === 'delay') {
+            tabContent = `
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                    <p style="margin:0; font-size:12px; color:var(--m-muted); line-height:1.6;">
+                        جابه‌جایی گروهی کارهای انجام‌نشده و زمان‌دار <strong>${selInfo.weekday} (${selInfo.shortDate})</strong>:
+                    </p>
+                    <div class="tltb-chips-row">
+                        ${[-30, -15, 15, 30, 45, 60].map(m => `<button type="button" class="tltb-btn is-sm tltb-num" data-exec-delay="${m}">${m > 0 ? `+${m}` : `${m}`} دقیقه</button>`).join('')}
+                    </div>
+                    <div style="display:flex; gap:8px; align-items:center;">
+                        <input type="number" id="tltb-custom-delay-input" class="tltb-input tltb-num" style="max-width:110px; text-align:center;" min="1" max="600" value="${escapeHtml(uiState.customDelayInput)}" />
+                        <button type="button" class="tltb-btn is-primary" style="flex:1;" data-exec-custom-delay="1">عقب (+)</button>
+                        <button type="button" class="tltb-btn" style="flex:1;" data-exec-custom-delay="-1">جلو (-)</button>
+                    </div>
+                </div>
+            `;
+        } else if (uiState.activeTool === 'routine') {
+            tabContent = `
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                    <p style="margin:0; font-size:12px; color:var(--m-muted);">
+                        مبدأ: <strong>${selInfo.weekday} (${selInfo.shortDate})</strong> — <span class="tltb-num">${dayBlocks.length}</span> بلوک
+                    </p>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                        <div>
+                            <label class="tltb-label">روز مقصد</label>
+                            <select id="tltb-routine-target" class="tltb-select">${getDaySelectorOptionsHtml(uiState.routineTarget, false)}</select>
+                        </div>
+                        <div>
+                            <label class="tltb-label">روش کپی</label>
+                            <select id="tltb-routine-mode" class="tltb-select">
+                                <option value="append" ${uiState.routineMode === 'append' ? 'selected' : ''}>اضافه به مقصد</option>
+                                <option value="replace" ${uiState.routineMode === 'replace' ? 'selected' : ''}>جایگزینی مقصد</option>
+                            </select>
+                        </div>
+                    </div>
+                    <button type="button" class="tltb-btn is-primary" style="width:100%;" data-exec-routine="1">کپی روتین به روز مقصد</button>
+                </div>
+            `;
+        } else if (uiState.activeTool === 'energy') {
+            tabContent = `
+                <div style="display:flex; flex-direction:column; gap:12px;">
+                    ${renderEnergyChartHtml(dayBlocks)}
+                    ${studyBlocks.length ? `
+                        <div style="border-top:1px solid var(--m-border); padding-top:10px; display:flex; flex-direction:column; gap:6px;">
+                            <span class="tltb-label" style="margin:0;">ارسال گروهی به صف تایمر مطالعه:</span>
+                            ${studyBlocks.map(b => `
+                                <label style="display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:10px; background:var(--m-inset); border:1px solid var(--m-border); font-size:12.5px; cursor:pointer;">
+                                    <input type="checkbox" data-timer-chk="${b.id}" ${uiState.selectedForTimer[b.id] ? 'checked' : ''} />
+                                    <span style="flex:1;">${escapeHtml(b.title)}</span>
+                                    <span class="tltb-num" style="font-size:11px; color:var(--m-muted);">${b.start !== null ? formatCompactDuration(b.end - b.start) : '60د'}</span>
+                                </label>
+                            `).join('')}
+                            <button type="button" class="tltb-btn is-primary" style="width:100%;" data-send-selected-timer="1">⏱️ ارسال انتخاب‌شده‌ها به تایمر</button>
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+        } else if (uiState.activeTool === 'review') {
+            tabContent = `
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                    <div style="display:flex; justify-content:space-between; font-size:12px;">
+                        <span>انجام‌شده: <strong class="tltb-num" style="color:var(--m-accent);">${dayBlocks.filter(b => b.done).length}</strong></span>
+                        <span>باقی‌مانده: <strong class="tltb-num" style="color:var(--m-warn);">${dayBlocks.filter(b => !b.done).length}</strong></span>
+                    </div>
+                    <textarea id="tltb-review-note" class="tltb-textarea" rows="3" placeholder="جمع‌بندی کوتاه امشب (در دفترچه یادداشت هم ذخیره می‌شود)...">${escapeHtml(reviewData.note || '')}</textarea>
+                    <button type="button" class="tltb-btn is-primary" style="width:100%;" data-save-review="1">🌙 ثبت بازبینی در یادداشت‌ها</button>
+                    ${dayBlocks.some(b => !b.done) ? `<button type="button" class="tltb-btn" style="width:100%;" data-carry-tomorrow="1">انتقال کارهای ناتمام به فردا ➔</button>` : ''}
+                </div>
+            `;
+        } else {
+            tabContent = `
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                    <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                        <button type="button" class="tltb-btn is-sm" data-export-json="1">⬇️ دانلود پشتیبان</button>
+                        <label class="tltb-btn is-sm" style="cursor:pointer;">
+                            ⬆️ بازیابی فایل
+                            <input type="file" id="tltb-import-file" accept=".json" style="display:none;" />
+                        </label>
+                        ${localStorage.getItem(BACKUP_KEY) ? `<button type="button" class="tltb-btn is-sm" data-restore-autobackup="1">↩️ بکاپ خودکار</button>` : ''}
+                    </div>
+                    <div style="border-top:1px solid var(--m-border); padding-top:10px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
+                            <span class="tltb-label" style="margin:0;">سطل بازیابی (${uiState.store.trash.length})</span>
+                            ${uiState.store.trash.length ? `<button type="button" class="tltb-btn is-sm is-danger" data-empty-trash="1">خالی کردن</button>` : ''}
+                        </div>
+                        ${uiState.store.trash.length
+                            ? `<div style="display:flex; flex-direction:column; gap:6px;">
+                                ${uiState.store.trash.slice(0, 15).map(t => `
+                                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border-radius:10px; background:var(--m-inset); border:1px solid var(--m-border); font-size:12px;">
+                                        <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                                            ${escapeHtml(t.title)}
+                                            <span style="font-size:10.5px; color:var(--m-muted);">(${getPersianDateInfo(t.date).shortDate})</span>
+                                        </span>
+                                        <button type="button" class="tltb-btn is-sm is-active" data-restore-trash="${t.id}">بازگردانی</button>
                                     </div>
-                                    ${b.note ? `<div style="font-size:10px; color:var(--tltb-muted); margin-top:2px;">${escapeHtml(b.note)}</div>` : ''}
-                                    ${b.warnings && b.warnings.length ? `<div class="tltb-warn-badge">⚠️ ${escapeHtml(b.warnings.join(' · '))}</div>` : ''}
-                                </div>
-                            </label>
-                        `;
-                    }).join('')}
-
-                    <button type="button" class="tltb-pill-btn accent" style="justify-content:center; margin-top:3px;" data-apply-paste="1">
-                        ✓ اعمال ${checkedCount} پارت (${modeText} ${targetInfo.weekday} + بکاپ خودکار)
-                    </button>
+                                `).join('')}
+                               </div>`
+                            : `<div style="font-size:12px; color:var(--m-muted); text-align:center; padding:12px;">سطل بازیابی خالی است.</div>`
+                        }
+                    </div>
                 </div>
             `;
         }
 
         return `
-            <!-- ۱. چسباندن برنامه از متن -->
-            <div class="tltb-accordion">
-                <button type="button" class="tltb-acc-header" data-toggle-acc="paste">
-                    <span>📋 چسباندن برنامه از متن (آفلاین)</span>
-                    <span>${uiState.openAccordions.paste ? '▴' : '▾'}</span>
-                </button>
-                ${uiState.openAccordions.paste ? `
-                    <div class="tltb-acc-body">
-                        <textarea id="tltb-paste-textarea" class="tltb-textarea" rows="5" placeholder="مثال:&#10;شنبه جایگزین&#10;05:00 تا 06:30 | مطالعه کتاب | دسته: رشد فردی&#10;15:30 تا 16:55 | هندسه | دسته: عمیق | سنگ بزرگ">${escapeHtml(uiState.pasteRaw)}</textarea>
-                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
-                            <div>
-                                <label style="font-size:10px; color:var(--tltb-muted); display:block; margin-bottom:3px;">روز هدف:</label>
-                                <select id="tltb-paste-target" class="tltb-select">
-                                    ${getDaySelectorOptionsHtml(uiState.pasteTargetMode, true)}
-                                </select>
-                            </div>
-                            <div>
-                                <label style="font-size:10px; color:var(--tltb-muted); display:block; margin-bottom:3px;">حالت اعمال (فقط همان روز):</label>
-                                <select id="tltb-paste-mode" class="tltb-select">
-                                    <option value="replace" ${uiState.pasteApplyMode === 'replace' ? 'selected' : ''}>جایگزینی کامل همان روز</option>
-                                    <option value="append" ${uiState.pasteApplyMode === 'append' ? 'selected' : ''}>اضافه کردن به همان روز</option>
-                                </select>
-                            </div>
-                        </div>
-                        <button type="button" class="tltb-pill-btn" style="justify-content:center;" data-preview-paste="1">🔍 پیش‌نمایش هوشمند متن</button>
-                        ${previewHtml}
+            <div class="tltb-sheet-backdrop" id="tltb-tools-backdrop">
+                <div class="tltb-sheet" role="dialog" aria-label="ابزارهای تایم‌بلاک">
+                    <div class="tltb-sheet-handle"></div>
+                    <div class="tltb-sheet-head">
+                        <strong style="font-size:15px;">ابزارها و نماها</strong>
+                        <button type="button" class="tltb-icon-circle" style="width:34px; height:34px;" data-close-tools="1" aria-label="بستن">×</button>
                     </div>
-                ` : ''}
-            </div>
+                    <div class="tltb-sheet-body">
+                        <!-- سوییچ سریع نماها -->
+                        <div class="tltb-view-switch-row">
+                            <button type="button" class="tltb-btn is-sm ${uiState.viewMode === 'day' && uiState.daySubView === 'list' ? 'is-active' : ''}" data-set-view="day:list">لیست روز</button>
+                            <button type="button" class="tltb-btn is-sm ${uiState.viewMode === 'day' && uiState.daySubView === 'timeline' ? 'is-active' : ''}" data-set-view="day:timeline">محور ساعتی</button>
+                            <button type="button" class="tltb-btn is-sm ${uiState.viewMode === 'week' ? 'is-active' : ''}" data-set-view="week:list" style="grid-column:span 2;">نمای کلی هفته (شنبه تا جمعه)</button>
+                        </div>
 
-            <!-- ۲. کپی روتین -->
-            <div class="tltb-accordion">
-                <button type="button" class="tltb-acc-header" data-toggle-acc="routine">
-                    <span>🔁 کپی روتین (${selectedInfo.weekday} به روز دیگر)</span>
-                    <span>${uiState.openAccordions.routine ? '▴' : '▾'}</span>
-                </button>
-                ${uiState.openAccordions.routine ? `
-                    <div class="tltb-acc-body">
-                        <p style="font-size:10.5px; color:var(--tltb-muted); margin:0;">
-                            مبدأ: <strong>${selectedInfo.weekday} (${selectedInfo.shortDate})</strong> — <span class="tltb-num">${dayBlocks.length}</span> تایم‌بلاک
-                        </p>
-                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
-                            <div>
-                                <label style="font-size:10px; color:var(--tltb-muted); display:block; margin-bottom:3px;">روز مقصد:</label>
-                                <select id="tltb-routine-target" class="tltb-select">
-                                    ${getDaySelectorOptionsHtml(uiState.routineTarget, false)}
-                                </select>
-                            </div>
-                            <div>
-                                <label style="font-size:10px; color:var(--tltb-muted); display:block; margin-bottom:3px;">حالت کپی:</label>
-                                <select id="tltb-routine-mode" class="tltb-select">
-                                    <option value="append" ${uiState.routineMode === 'append' ? 'selected' : ''}>اضافه به مقصد (امن)</option>
-                                    <option value="replace" ${uiState.routineMode === 'replace' ? 'selected' : ''}>جایگزینی مقصد</option>
-                                </select>
-                            </div>
+                        <!-- تب‌های ابزار -->
+                        <div class="tltb-tools-nav">
+                            ${TOOLS_TABS.map(t => `
+                                <button type="button" class="tltb-tool-tab ${uiState.activeTool === t.id ? 'active' : ''}" data-pick-tool="${t.id}">
+                                    <span>${t.icon}</span>
+                                    <span>${t.label}</span>
+                                </button>
+                            `).join('')}
                         </div>
-                        <button type="button" class="tltb-pill-btn accent" style="justify-content:center;" data-exec-routine="1">کپی برنامه به روز مقصد</button>
-                    </div>
-                ` : ''}
-            </div>
 
-            <!-- ۳. بازبینی شب -->
-            <div class="tltb-accordion">
-                <button type="button" class="tltb-acc-header" data-toggle-acc="review">
-                    <span>🌙 بازبینی شب و ذخیره در دفترچه یادداشت</span>
-                    <span>${uiState.openAccordions.review ? '▴' : '▾'}</span>
-                </button>
-                ${uiState.openAccordions.review ? `
-                    <div class="tltb-acc-body">
-                        <div style="display:flex; justify-content:space-between; font-size:11px;">
-                            <span>انجام‌شده: <strong class="tltb-num" style="color:var(--tltb-accent);">${dayBlocks.filter(b => b.done).length}</strong></span>
-                            <span>باقی‌مانده: <strong class="tltb-num" style="color:var(--tltb-warn);">${dayBlocks.filter(b => !b.done).length}</strong></span>
-                        </div>
-                        <textarea id="tltb-review-note" class="tltb-textarea" rows="3" placeholder="امروز چطور گذشت؟ چه چیزی انرژی‌ات را گرفت یا به تو سرعت داد؟">${escapeHtml(reviewData.note || '')}</textarea>
-                        <div style="display:flex; flex-wrap:wrap; gap:6px;">
-                            <button type="button" class="tltb-pill-btn accent" style="flex:1; justify-content:center;" data-save-review="1">ثبت بازبینی شب در یادداشت‌ها</button>
-                            ${dayBlocks.some(b => !b.done) ? `<button type="button" class="tltb-pill-btn" data-carry-tomorrow="1">انتقال مانده‌ها به فردا ➔</button>` : ''}
-                        </div>
+                        ${tabContent}
                     </div>
-                ` : ''}
-            </div>
-
-            <!-- ۴. تعادل انرژی (نمودار SVG) و ارسال به تایمر -->
-            <div class="tltb-accordion">
-                <button type="button" class="tltb-acc-header" data-toggle-acc="energy">
-                    <span>⚡ تعادل انرژی روز و ارسال به تایمر</span>
-                    <span>${uiState.openAccordions.energy ? '▴' : '▾'}</span>
-                </button>
-                ${uiState.openAccordions.energy ? `
-                    <div class="tltb-acc-body">
-                        ${renderEnergyChartHtml(dayBlocks)}
-                        ${studyBlocks.length ? `
-                            <div style="border-top:1px solid var(--tltb-border-soft); padding-top:9px; margin-top:4px;">
-                                <div style="font-size:11px; font-weight:800; margin-bottom:5px;">ارسال پارت‌های مطالعاتی به صف تایمر:</div>
-                                <div style="display:flex; flex-direction:column; gap:4px; margin-bottom:7px;">
-                                    ${studyBlocks.map(b => `
-                                        <label style="display:flex; align-items:center; gap:7px; font-size:11px; background:var(--tltb-bg); padding:6px 9px; border-radius:9px; cursor:pointer;">
-                                            <input type="checkbox" data-timer-chk="${b.id}" ${uiState.selectedForTimer[b.id] ? 'checked' : ''} />
-                                            <span style="flex:1;">${escapeHtml(b.title)}</span>
-                                            <span style="color:var(--tltb-muted); font-size:10px;">${b.start !== null ? formatDurationEn(b.end - b.start) : '60 دقیقه'}</span>
-                                        </label>
-                                    `).join('')}
-                                </div>
-                                <button type="button" class="tltb-pill-btn accent" style="width:100%; justify-content:center;" data-send-selected-timer="1">⏱️ ارسال انتخاب‌شده‌ها به تایمر</button>
-                            </div>
-                        ` : ''}
-                    </div>
-                ` : ''}
-            </div>
-
-            <!-- ۵. پشتیبان‌گیری و سطل بازیابی -->
-            <div class="tltb-accordion">
-                <button type="button" class="tltb-acc-header" data-toggle-acc="backup">
-                    <span>💾 پشتیبان‌گیری و سطل بازیابی (${uiState.store.trash.length})</span>
-                    <span>${uiState.openAccordions.backup ? '▴' : '▾'}</span>
-                </button>
-                ${uiState.openAccordions.backup ? `
-                    <div class="tltb-acc-body">
-                        <div style="display:flex; flex-wrap:wrap; gap:6px;">
-                            <button type="button" class="tltb-pill-btn" data-export-json="1">⬇️ دانلود پشتیبان</button>
-                            <label class="tltb-pill-btn" style="cursor:pointer;">
-                                ⬆️ بازیابی فایل
-                                <input type="file" id="tltb-import-file" accept=".json" style="display:none;" />
-                            </label>
-                            ${localStorage.getItem(BACKUP_KEY) ? `<button type="button" class="tltb-pill-btn" data-restore-autobackup="1">↩️ بکاپ خودکار</button>` : ''}
-                        </div>
-                        ${uiState.store.trash.length ? `
-                            <div style="margin-top:6px;">
-                                <div style="font-size:10.5px; font-weight:800; color:var(--tltb-muted); margin-bottom:4px;">حذف‌شده‌های اخیر:</div>
-                                <div style="display:flex; flex-direction:column; gap:4px;">
-                                    ${uiState.store.trash.slice(0, 10).map(t => `
-                                        <div style="display:flex; justify-content:space-between; align-items:center; background:var(--tltb-bg); padding:6px 9px; border-radius:9px; font-size:11px;">
-                                            <span>${escapeHtml(t.title)} <span style="color:var(--tltb-muted); font-size:9.5px;">(${getPersianDateInfo(t.date).shortDate})</span></span>
-                                            <button type="button" class="tltb-pill-btn" data-restore-trash="${t.id}">بازیابی</button>
-                                        </div>
-                                    `).join('')}
-                                </div>
-                            </div>
-                        ` : ''}
-                    </div>
-                ` : ''}
+                </div>
             </div>
         `;
     }
 
-    /* ==================== باتم‌شیت افزودن و ویرایش + چرخ ساعت ۲۴ ساعته ==================== */
+    /* ==================== Bottom Sheet افزودن و ویرایش (یک ضربه = ویرایش) ==================== */
 
     function getFormStartEndMinutes() {
         const f = uiState.form;
-        const start = f.startH * 60 + f.startM;
-        const end = f.endH * 60 + f.endM;
-        return { start, end };
+        return { start: f.startH * 60 + f.startM, end: f.endH * 60 + f.endM };
     }
 
     function openAddOrEditSheet(block = null, presetSlot = null) {
+        uiState.toolsOpen = false;
+        uiState.submitting = false;
+
         if (block) {
             const sp = minutesToWheelParts(block.start !== null ? block.start : 960);
             const ep = minutesToWheelParts(block.end !== null ? block.end : 1020);
@@ -2720,6 +585,7 @@
                 startM: sp.m,
                 endH: ep.h,
                 endM: ep.m,
+                done: Boolean(block.done),
                 domino: Boolean(block.domino)
             };
         } else {
@@ -2747,15 +613,19 @@
                 startM: sp.m,
                 endH: ep.h,
                 endM: ep.m,
+                done: false,
                 domino: !getBlocksForDate(uiState.selectedDate).some(b => b.domino)
             };
         }
+
         uiState.sheetOpen = true;
         renderOverlay();
         setTimeout(() => {
             const inp = document.getElementById('tltb-form-title');
-            if (inp) inp.focus();
-        }, 40);
+            if (inp && !block) {
+                try { inp.focus({ preventScroll: true }); } catch (_) { inp.focus(); }
+            }
+        }, 50);
     }
 
     function renderWheelColumnHtml(fieldKey, values, selectedVal) {
@@ -2774,18 +644,14 @@
         if (!uiState.form.hasTime) return '';
         const { start, end } = getFormStartEndMinutes();
         if (end <= start) {
-            return `
-                <div style="background:rgba(248,113,113,0.12); border:1px solid rgba(248,113,113,0.45); color:#fecaca; border-radius:10px; padding:6px 9px; font-size:10.5px;">
-                    ساعت پایان باید بعد از ساعت شروع باشد.
-                </div>
-            `;
+            return `<div style="background:var(--m-danger-soft); border:1px solid var(--m-danger); color:var(--m-danger); border-radius:10px; padding:8px 10px; font-size:12px;">ساعت پایان باید بعد از ساعت شروع باشد.</div>`;
         }
         const overlap = findOverlap(uiState.selectedDate, start, end, uiState.editingBlockId);
         if (!overlap) return '';
         return `
-            <div style="background:rgba(251,191,36,0.12); border:1px solid rgba(251,191,36,0.45); color:#fde68a; border-radius:10px; padding:6px 9px; font-size:10.5px; display:flex; align-items:center; justify-content:space-between; gap:6px;">
+            <div style="background:var(--m-warn-soft); border:1px solid var(--m-warn); color:var(--m-warn); border-radius:10px; padding:8px 10px; font-size:12px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
                 <span>تداخل با «${escapeHtml(overlap.title)}»</span>
-                <button type="button" class="tltb-pill-btn" data-fix-overlap="${overlap.end}">تنظیم بعد از آن</button>
+                <button type="button" class="tltb-btn is-sm" data-fix-overlap="${overlap.end}">تنظیم بعد از آن</button>
             </div>
         `;
     }
@@ -2793,105 +659,138 @@
     function renderAddEditSheet() {
         if (!uiState.sheetOpen) return '';
         const f = uiState.form;
+        const isEdit = Boolean(uiState.editingBlockId);
         const { start, end } = getFormStartEndMinutes();
-        const durText = end > start ? formatDurationEn(end - start) : 'بازه نامعتبر';
+        const durText = end > start ? formatDurationFa(end - start) : 'بازه نامعتبر';
         const safeColor = normalizeHex6(f.color);
+
+        const dayBlocks = getBlocksForDate(uiState.selectedDate);
+        const editIdx = isEdit ? dayBlocks.findIndex(b => b.id === uiState.editingBlockId) : -1;
 
         return `
             <div class="tltb-sheet-backdrop" id="tltb-sheet-backdrop">
-                <div class="tltb-sheet">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <h3 style="margin:0; font-size:14px; font-weight:900;">${uiState.editingBlockId ? 'ویرایش تایم‌بلاک' : 'افزودن تایم‌بلاک جدید'}</h3>
-                        <button type="button" class="tltb-close-btn" data-close-sheet="1">×</button>
+                <div class="tltb-sheet" role="dialog" aria-label="${isEdit ? 'ویرایش تایم‌بلاک' : 'افزودن تایم‌بلاک'}">
+                    <div class="tltb-sheet-handle"></div>
+                    <div class="tltb-sheet-head">
+                        <strong style="font-size:15px;">${isEdit ? 'ویرایش تایم‌بلاک' : 'تایم‌بلاک جدید'}</strong>
+                        <button type="button" class="tltb-icon-circle" style="width:34px; height:34px;" data-close-sheet="1" aria-label="بستن">×</button>
                     </div>
 
-                    <input type="text" id="tltb-form-title" class="tltb-input" placeholder="عنوان کار (مثلاً: تست‌زنی حسابان 2)" value="${escapeHtml(f.title)}" />
-
-                    <div>
-                        <div style="font-size:10.5px; color:var(--tltb-muted); margin-bottom:5px;">دسته‌بندی:</div>
-                        <div class="tltb-cat-pills">
-                            ${Object.values(CATEGORIES).map(c => {
-                                const active = f.category === c.id;
-                                return `<button type="button" class="tltb-cat-pill ${active ? 'active' : ''}" style="${active ? `background:${c.defaultColor};` : ''}" data-pick-cat="${c.id}">${c.icon} ${c.short}</button>`;
-                            }).join('')}
+                    <div class="tltb-sheet-body">
+                        <div>
+                            <label class="tltb-label" for="tltb-form-title">عنوان</label>
+                            <input type="text" id="tltb-form-title" class="tltb-input" placeholder="مثلاً: تست‌زنی حسابان ۲" value="${escapeHtml(f.title)}" />
                         </div>
-                    </div>
 
-                    <div>
-                        <div style="font-size:10.5px; color:var(--tltb-muted); margin-bottom:5px;">رنگ کارت:</div>
-                        <div class="tltb-color-row">
-                            ${COLOR_PRESETS.map(hex => `
-                                <button type="button"
-                                    class="tltb-color-dot ${safeColor === hex.toLowerCase() ? 'active' : ''}"
-                                    style="background:${hex};"
-                                    data-pick-color="${hex}"
-                                    title="${hex}"></button>
-                            `).join('')}
-                            <label class="tltb-color-custom-wrap" title="انتخاب رنگ دلخواه">
-                                <input type="color" id="tltb-form-color-input" class="tltb-color-native" value="${escapeHtml(safeColor)}" />
-                                <span id="tltb-form-color-hex" class="tltb-color-hex">${escapeHtml(safeColor)}</span>
+                        <div style="display:flex; flex-wrap:wrap; gap:12px; padding:10px 12px; border-radius:11px; background:var(--m-inset); border:1px solid var(--m-border);">
+                            <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:700; cursor:pointer;">
+                                <input type="checkbox" id="tltb-form-hastime" ${f.hasTime ? 'checked' : ''} />
+                                <span>ساعت مشخص</span>
                             </label>
+                            <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:700; color:var(--m-accent); cursor:pointer;">
+                                <input type="checkbox" id="tltb-form-domino" ${f.domino ? 'checked' : ''} />
+                                <span>⭐ سنگ بزرگ</span>
+                            </label>
+                            ${isEdit ? `
+                                <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:700; cursor:pointer;">
+                                    <input type="checkbox" id="tltb-form-done" ${f.done ? 'checked' : ''} />
+                                    <span>انجام شد ✓</span>
+                                </label>
+                            ` : ''}
                         </div>
-                    </div>
 
-                    <div style="display:flex; align-items:center; justify-content:space-between; background:var(--tltb-bg); padding:8px 11px; border-radius:11px;">
-                        <label style="display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700; cursor:pointer;">
-                            <input type="checkbox" id="tltb-form-hastime" ${f.hasTime ? 'checked' : ''} />
-                            <span>دارای ساعت مشخص</span>
-                        </label>
-                        <label style="display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:800; color:var(--tltb-accent); cursor:pointer;">
-                            <input type="checkbox" id="tltb-form-domino" ${f.domino ? 'checked' : ''} />
-                            <span>⭐ سنگ بزرگ روز</span>
-                        </label>
-                    </div>
+                        ${f.hasTime ? `
+                            <div class="tltb-time-panel">
+                                <div class="tltb-time-summary">
+                                    <span id="tltb-live-range" class="tltb-time-range-big">${pad2(f.startH)}:${pad2(f.startM)} – ${pad2(f.endH)}:${pad2(f.endM)}</span>
+                                    <span id="tltb-live-dur" style="font-size:11.5px; color:var(--m-muted); font-weight:700;">${durText}</span>
+                                </div>
 
-                    ${f.hasTime ? `
-                        <div class="tltb-time-panel">
-                            <div class="tltb-time-summary-bar">
-                                <span id="tltb-live-range" class="tltb-time-summary-range">${pad2(f.startH)}:${pad2(f.startM)} - ${pad2(f.endH)}:${pad2(f.endM)}</span>
-                                <span id="tltb-live-dur" class="tltb-time-summary-dur">${durText}</span>
-                            </div>
-
-                            <div class="tltb-wheel-grid">
-                                <div class="tltb-wheel-card">
-                                    <div class="tltb-wheel-title">شروع (24 ساعته)</div>
-                                    <div class="tltb-wheel-pair">
-                                        <div class="tltb-wheel-highlight"></div>
-                                        ${renderWheelColumnHtml('startH', WHEEL_HOURS, f.startH)}
-                                        <div class="tltb-wheel-colon">:</div>
-                                        ${renderWheelColumnHtml('startM', WHEEL_MINUTES, f.startM)}
+                                <div class="tltb-wheel-grid">
+                                    <div class="tltb-wheel-card">
+                                        <div class="tltb-wheel-title">شروع (۲۴ ساعته)</div>
+                                        <div class="tltb-wheel-pair">
+                                            <div class="tltb-wheel-highlight"></div>
+                                            ${renderWheelColumnHtml('startH', WHEEL_HOURS, f.startH)}
+                                            <div class="tltb-wheel-colon">:</div>
+                                            ${renderWheelColumnHtml('startM', WHEEL_MINUTES, f.startM)}
+                                        </div>
+                                    </div>
+                                    <div class="tltb-wheel-card">
+                                        <div class="tltb-wheel-title">پایان (۲۴ ساعته)</div>
+                                        <div class="tltb-wheel-pair">
+                                            <div class="tltb-wheel-highlight"></div>
+                                            ${renderWheelColumnHtml('endH', WHEEL_HOURS, f.endH)}
+                                            <div class="tltb-wheel-colon">:</div>
+                                            ${renderWheelColumnHtml('endM', WHEEL_MINUTES, f.endM)}
+                                        </div>
                                     </div>
                                 </div>
-                                <div class="tltb-wheel-card">
-                                    <div class="tltb-wheel-title">پایان (24 ساعته)</div>
-                                    <div class="tltb-wheel-pair">
-                                        <div class="tltb-wheel-highlight"></div>
-                                        ${renderWheelColumnHtml('endH', WHEEL_HOURS, f.endH)}
-                                        <div class="tltb-wheel-colon">:</div>
-                                        ${renderWheelColumnHtml('endM', WHEEL_MINUTES, f.endM)}
-                                    </div>
+
+                                <div class="tltb-chips-row">
+                                    <span style="font-size:11px; color:var(--m-muted);">شروع:</span>
+                                    ${QUICK_START_PRESETS.map(p => `<button type="button" class="tltb-btn is-sm tltb-num" data-quick-start="${p.h}:${p.m}">${p.label}</button>`).join('')}
+                                </div>
+
+                                <div class="tltb-chips-row">
+                                    <span style="font-size:11px; color:var(--m-muted);">مدت:</span>
+                                    ${[30, 45, 60, 75, 90].map(dur => `<button type="button" class="tltb-btn is-sm tltb-num" data-quick-dur="${dur}">${dur}د</button>`).join('')}
                                 </div>
                             </div>
+                        ` : ''}
 
-                            <div class="tltb-presets-row">
-                                <span class="tltb-presets-label">شروع سریع:</span>
-                                ${QUICK_START_PRESETS.map(p => `<button type="button" class="tltb-pill-btn tltb-num" data-quick-start="${p.h}:${p.m}">${p.label}</button>`).join('')}
-                            </div>
+                        <div id="tltb-live-overlap">${renderOverlapBannerHtml()}</div>
 
-                            <div class="tltb-presets-row">
-                                <span class="tltb-presets-label">مدت:</span>
-                                ${[30, 45, 60, 75, 90].map(dur => `<button type="button" class="tltb-pill-btn tltb-num" data-quick-dur="${dur}">${dur}m</button>`).join('')}
+                        <div>
+                            <label class="tltb-label">دسته</label>
+                            <div class="tltb-cat-pills">
+                                ${Object.values(CATEGORIES).map(c => {
+                                    const active = f.category === c.id;
+                                    return `<button type="button" class="tltb-cat-pill ${active ? 'active' : ''}" style="${active ? `background:${c.defaultColor};` : ''}" data-pick-cat="${c.id}">${c.icon} ${c.short}</button>`;
+                                }).join('')}
                             </div>
                         </div>
-                    ` : ''}
 
-                    <div id="tltb-live-overlap">${renderOverlapBannerHtml()}</div>
+                        <div>
+                            <label class="tltb-label">رنگ بلوک</label>
+                            <div class="tltb-color-row">
+                                ${COLOR_PRESETS.map(hex => `
+                                    <button type="button" class="tltb-color-dot ${safeColor === hex.toLowerCase() ? 'active' : ''}"
+                                        style="background:${hex};" data-pick-color="${hex}" aria-label="رنگ ${hex}"></button>
+                                `).join('')}
+                                <label class="tltb-color-custom" title="رنگ سفارشی">
+                                    <input type="color" id="tltb-form-color-input" class="tltb-color-native" value="${escapeHtml(safeColor)}" />
+                                    <span id="tltb-form-color-hex" class="tltb-num" style="font-size:11px; color:var(--m-muted);">${escapeHtml(safeColor)}</span>
+                                </label>
+                            </div>
+                        </div>
 
-                    <textarea id="tltb-form-note" class="tltb-textarea" rows="2" placeholder="یادداشت یا جزئیات کوتاه (اختیاری)...">${escapeHtml(f.note)}</textarea>
+                        <div>
+                            <label class="tltb-label" for="tltb-form-note">نوت (اختیاری)</label>
+                            <textarea id="tltb-form-note" class="tltb-textarea" rows="2" placeholder="جزئیات، صفحات یا یادآوری...">${escapeHtml(f.note)}</textarea>
+                        </div>
 
-                    <button type="button" class="tltb-add-primary-btn" style="max-width:100%;" data-submit-form="1">
-                        ✓ ${uiState.editingBlockId ? 'ذخیره تغییرات' : 'افزودن به برنامه'}
-                    </button>
+                        ${isEdit ? `
+                            <div style="border-top:1px solid var(--m-border); padding-top:10px; display:flex; flex-direction:column; gap:8px;">
+                                <div class="tltb-chips-row">
+                                    <button type="button" class="tltb-btn is-sm" data-sheet-move="-1" ${editIdx <= 0 ? 'disabled' : ''}>↑ بالا</button>
+                                    <button type="button" class="tltb-btn is-sm" data-sheet-move="1" ${editIdx === -1 || editIdx >= dayBlocks.length - 1 ? 'disabled' : ''}>↓ پایین</button>
+                                    ${f.hasTime ? `<button type="button" class="tltb-btn is-sm tltb-num" data-sheet-nudge="-15">-15د</button>` : ''}
+                                    ${f.hasTime ? `<button type="button" class="tltb-btn is-sm tltb-num" data-sheet-nudge="15">+15د</button>` : ''}
+                                    <button type="button" class="tltb-btn is-sm is-active" data-send-single-timer="${uiState.editingBlockId}">⏱️ ارسال به تایمر</button>
+                                </div>
+                            </div>
+                        ` : ''}
+                    </div>
+
+                    <div class="tltb-sheet-foot">
+                        <div style="display:flex; gap:8px;">
+                            <button type="button" class="tltb-add-cta" style="flex:1;" data-submit-form="1" ${uiState.submitting ? 'disabled' : ''}>
+                                ✓ ${isEdit ? 'ذخیره تغییرات' : 'افزودن به برنامه'}
+                            </button>
+                            ${isEdit ? `<button type="button" class="tltb-btn is-danger" data-del-block="${uiState.editingBlockId}">🗑️ حذف</button>` : ''}
+                        </div>
+                    </div>
                 </div>
             </div>
         `;
@@ -2903,13 +802,8 @@
         const rangeEl = overlay.querySelector('#tltb-live-range');
         const durEl = overlay.querySelector('#tltb-live-dur');
         const overlapEl = overlay.querySelector('#tltb-live-overlap');
-
-        if (rangeEl) {
-            rangeEl.textContent = `${pad2(f.startH)}:${pad2(f.startM)} - ${pad2(f.endH)}:${pad2(f.endM)}`;
-        }
-        if (durEl) {
-            durEl.textContent = end > start ? formatDurationEn(end - start) : 'بازه نامعتبر';
-        }
+        if (rangeEl) rangeEl.textContent = `${pad2(f.startH)}:${pad2(f.startM)} – ${pad2(f.endH)}:${pad2(f.endM)}`;
+        if (durEl) durEl.textContent = end > start ? formatDurationFa(end - start) : 'بازه نامعتبر';
         if (overlapEl) {
             overlapEl.innerHTML = renderOverlapBannerHtml();
             bindFixOverlapButton(overlay);
@@ -2924,25 +818,20 @@
             endH: WHEEL_HOURS.indexOf(f.endH),
             endM: WHEEL_MINUTES.indexOf(f.endM)
         };
-
         Object.keys(targets).forEach(key => {
             const col = overlay.querySelector(`[data-wheel-col="${key}"]`);
             if (!col) return;
             const idx = Math.max(0, targets[key]);
             const top = idx * WHEEL_ITEM_HEIGHT;
-            if (smooth && typeof col.scrollTo === 'function') {
-                col.scrollTo({ top, behavior: 'smooth' });
-            } else {
-                col.scrollTop = top;
-            }
-            col.querySelectorAll('.tltb-wheel-item').forEach((item, i) => {
-                item.classList.toggle('active', i === idx);
-            });
+            if (smooth && typeof col.scrollTo === 'function') col.scrollTo({ top, behavior: 'smooth' });
+            else col.scrollTop = top;
+            col.querySelectorAll('.tltb-wheel-item').forEach((item, i) => item.classList.toggle('active', i === idx));
         });
     }
 
     function bindFixOverlapButton(overlay) {
         overlay.querySelector('[data-fix-overlap]')?.addEventListener('click', e => {
+            e.preventDefault();
             const newStart = Number(e.currentTarget.getAttribute('data-fix-overlap'));
             const { start, end } = getFormStartEndMinutes();
             const dur = Math.max(15, end > start ? end - start : 60);
@@ -2957,7 +846,7 @@
         });
     }
 
-    /* ==================== رندر کل صفحه با حفظ دقیق موقعیت اسکرول ==================== */
+    /* ==================== رندر کل Overlay + حفظ دقیق اسکرول ==================== */
 
     function renderOverlay() {
         let overlay = document.getElementById('tltb-overlay');
@@ -2974,35 +863,28 @@
         overlay.classList.toggle('open', uiState.isOpen);
         if (!uiState.isOpen) return;
 
+        const dayBlocks = getBlocksForDate(uiState.selectedDate);
+        const selInfo = getPersianDateInfo(uiState.selectedDate);
+
         overlay.innerHTML = `
-            <header class="tltb-topbar">
-                <div class="tltb-title-group">
-                    <h2>🌿 تایم‌بلاک زندگی</h2>
-                    <p>سبک دن مارتل · مناسب بازبینی شب</p>
-                </div>
-                <div class="tltb-top-actions">
-                    <button type="button" class="tltb-pill-btn" data-jump-today="1">امروز</button>
-                    <button type="button" class="tltb-pill-btn" data-toggle-view="1">${uiState.viewMode === 'day' ? 'نمای هفته' : 'نمای روز'}</button>
-                    <button type="button" class="tltb-close-btn" data-close-planner="1" aria-label="بستن">×</button>
-                </div>
-            </header>
+            ${renderTopHeaderAndWeek()}
+            ${renderSummaryStrip(dayBlocks)}
 
             <div class="tltb-scroll-area">
                 <div class="tltb-container">
-                    ${renderWeekHeaderAndDays()}
-                    ${uiState.viewMode === 'day' ? renderDayView() : renderWeekOverview()}
-                    ${renderAccordions()}
+                    ${uiState.viewMode === 'day' ? renderDayView(dayBlocks) : renderWeekOverview()}
                 </div>
             </div>
 
-            <div class="tltb-bottom-bar">
-                <button type="button" class="tltb-add-primary-btn" data-open-add="1">
+            <div class="tltb-bottom-dock">
+                <button type="button" class="tltb-add-cta" data-open-add="1">
                     <span>+</span>
-                    <span>افزودن تایم‌بلاک برای ${getPersianDateInfo(uiState.selectedDate).weekday}</span>
+                    <span>افزودن برای ${selInfo.weekday}</span>
                 </button>
             </div>
 
             ${renderAddEditSheet()}
+            ${renderToolsSheet(dayBlocks)}
         `;
 
         bindOverlayEvents(overlay);
@@ -3013,87 +895,74 @@
         }
     }
 
+    /* ==================== اتصال رویدادها (ایمن، بدون submit و بدون تداخل با Vue) ==================== */
+
     function bindOverlayEvents(overlay) {
-        overlay.querySelector('[data-close-planner]')?.addEventListener('click', closePlanner);
-        overlay.querySelector('[data-jump-today]')?.addEventListener('click', () => {
+        overlay.querySelector('[data-close-planner]')?.addEventListener('click', e => {
+            e.preventDefault();
+            closePlanner();
+        });
+
+        overlay.querySelector('[data-jump-today]')?.addEventListener('click', e => {
+            e.preventDefault();
             const today = getTehranTodayISO();
             uiState.selectedDate = today;
             uiState.weekStartISO = getSaturdayOfWeekISO(today);
             uiState.viewMode = 'day';
-            uiState.openActionMenuId = null;
             renderOverlay();
             const sc = overlay.querySelector('.tltb-scroll-area');
             if (sc) sc.scrollTop = 0;
         });
-        overlay.querySelector('[data-toggle-view]')?.addEventListener('click', () => {
-            uiState.viewMode = uiState.viewMode === 'day' ? 'week' : 'day';
+
+        overlay.querySelector('[data-quick-toggle-view]')?.addEventListener('click', e => {
+            e.preventDefault();
+            if (uiState.viewMode === 'week') {
+                uiState.viewMode = 'day';
+            } else {
+                uiState.daySubView = uiState.daySubView === 'list' ? 'timeline' : 'list';
+            }
             renderOverlay();
+        });
+
+        overlay.querySelectorAll('[data-open-tools]').forEach(btn => {
+            btn.addEventListener('click', e => {
+                e.preventDefault();
+                uiState.activeTool = btn.getAttribute('data-open-tools') || 'paste';
+                uiState.sheetOpen = false;
+                uiState.toolsOpen = true;
+                renderOverlay();
+            });
         });
 
         overlay.querySelectorAll('[data-nav-week]').forEach(btn => {
-            btn.addEventListener('click', () => {
+            btn.addEventListener('click', e => {
+                e.preventDefault();
                 const delta = Number(btn.getAttribute('data-nav-week'));
                 uiState.weekStartISO = addDaysISO(uiState.weekStartISO, delta);
                 uiState.selectedDate = addDaysISO(uiState.selectedDate, delta);
-                uiState.openActionMenuId = null;
                 renderOverlay();
             });
         });
+
         overlay.querySelectorAll('[data-select-date]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                uiState.selectedDate = btn.getAttribute('data-select-date');
-                uiState.viewMode = 'day';
-                uiState.openActionMenuId = null;
-                renderOverlay();
-            });
-        });
-        overlay.querySelectorAll('[data-jump-day]').forEach(card => {
-            card.addEventListener('click', () => {
-                uiState.selectedDate = card.getAttribute('data-jump-day');
-                uiState.viewMode = 'day';
-                uiState.openActionMenuId = null;
-                renderOverlay();
-            });
-        });
-
-        overlay.querySelectorAll('[data-subview]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                uiState.daySubView = btn.getAttribute('data-subview');
-                renderOverlay();
-            });
-        });
-
-        overlay.querySelector('[data-set-first-domino]')?.addEventListener('click', e => {
-            e.preventDefault();
-            e.stopPropagation();
-            const dayBlocks = getBlocksForDate(uiState.selectedDate);
-            if (!dayBlocks.length) return;
-            const candidate = dayBlocks.find(b => !b.done) || dayBlocks[0];
-            toggleBlockDomino(candidate.id);
-            renderOverlay();
-        });
-
-        // کلیک روی بدنه کارت = فقط باز/بسته شدن منوی اکشن (⋯) — بدون باز کردن ویرایش
-        overlay.querySelectorAll('[data-card-select]').forEach(cardEl => {
-            cardEl.addEventListener('click', e => {
-                if (e.target.closest('button, input, label, a, .tltb-drawer-actions')) return;
-                const id = cardEl.getAttribute('data-card-select');
-                uiState.openActionMenuId = uiState.openActionMenuId === id ? null : id;
-                renderOverlay();
-            });
-        });
-
-        // ویرایش فقط از طریق دکمه ✎
-        overlay.querySelectorAll('[data-edit-block]').forEach(btn => {
             btn.addEventListener('click', e => {
                 e.preventDefault();
-                e.stopPropagation();
-                const id = btn.getAttribute('data-edit-block');
-                const blk = uiState.store.blocks.find(b => b.id === id);
-                if (blk) openAddOrEditSheet(blk);
+                uiState.selectedDate = btn.getAttribute('data-select-date');
+                uiState.viewMode = 'day';
+                renderOverlay();
             });
         });
 
+        overlay.querySelectorAll('[data-jump-day]').forEach(btn => {
+            btn.addEventListener('click', e => {
+                e.preventDefault();
+                uiState.selectedDate = btn.getAttribute('data-jump-day');
+                uiState.viewMode = 'day';
+                renderOverlay();
+            });
+        });
+
+        // تیک انجام‌شدن روی کارت بدون باز کردن شیت ویرایش
         overlay.querySelectorAll('[data-toggle-done]').forEach(btn => {
             btn.addEventListener('click', e => {
                 e.preventDefault();
@@ -3102,330 +971,270 @@
                 renderOverlay();
             });
         });
-        overlay.querySelectorAll('[data-toggle-domino]').forEach(btn => {
-            btn.addEventListener('click', e => {
-                e.preventDefault();
-                e.stopPropagation();
-                toggleBlockDomino(btn.getAttribute('data-toggle-domino'));
-                renderOverlay();
-            });
-        });
-        overlay.querySelectorAll('[data-toggle-menu]').forEach(btn => {
-            btn.addEventListener('click', e => {
-                e.preventDefault();
-                e.stopPropagation();
-                const id = btn.getAttribute('data-toggle-menu');
-                uiState.openActionMenuId = uiState.openActionMenuId === id ? null : id;
-                renderOverlay();
-            });
-        });
-        overlay.querySelectorAll('[data-move-block]').forEach(btn => {
-            btn.addEventListener('click', e => {
-                e.preventDefault();
-                e.stopPropagation();
-                const [id, dir] = btn.getAttribute('data-move-block').split(':');
-                moveBlockOrder(id, Number(dir));
-                renderOverlay();
-            });
-        });
-        overlay.querySelectorAll('[data-nudge-block]').forEach(btn => {
-            btn.addEventListener('click', e => {
-                e.preventDefault();
-                e.stopPropagation();
-                const [id, delta] = btn.getAttribute('data-nudge-block').split(':');
-                nudgeBlockTime(id, Number(delta));
-                renderOverlay();
-            });
-        });
-        overlay.querySelectorAll('[data-toggle-note]').forEach(btn => {
-            btn.addEventListener('click', e => {
-                e.preventDefault();
-                e.stopPropagation();
-                const id = btn.getAttribute('data-toggle-note');
-                uiState.expandedNotes[id] = !uiState.expandedNotes[id];
-                renderOverlay();
-            });
-        });
-        overlay.querySelectorAll('[data-send-single-timer]').forEach(btn => {
-            btn.addEventListener('click', e => {
-                e.preventDefault();
-                e.stopPropagation();
-                sendBlocksToStudyTimer([btn.getAttribute('data-send-single-timer')]);
-            });
-        });
-        overlay.querySelectorAll('[data-del-block]').forEach(btn => {
-            btn.addEventListener('click', e => {
-                e.preventDefault();
-                e.stopPropagation();
-                deleteBlockToTrash(btn.getAttribute('data-del-block'));
-                renderOverlay();
-            });
-        });
 
-        overlay.querySelectorAll('[data-add-at-slot]').forEach(slotEl => {
-            slotEl.addEventListener('click', () => {
-                const [s, e] = slotEl.getAttribute('data-add-at-slot').split(':').map(Number);
-                openAddOrEditSheet(null, { start: s, end: e });
-            });
-        });
-
-        // جابه‌جایی دسته‌ای
-        overlay.querySelectorAll('[data-toggle-delay]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                uiState.delayOpen = btn.getAttribute('data-toggle-delay') === '1';
-                renderOverlay();
-            });
-        });
-        overlay.querySelectorAll('[data-exec-delay]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                applyBatchShift(uiState.selectedDate, Number(btn.getAttribute('data-exec-delay')));
-                uiState.delayOpen = false;
-                renderOverlay();
-            });
-        });
-        const customDelayInp = overlay.querySelector('#tltb-custom-delay-input');
-        if (customDelayInp) {
-            customDelayInp.addEventListener('input', () => {
-                uiState.customDelayInput = customDelayInp.value;
-            });
-        }
-        overlay.querySelectorAll('[data-exec-custom-delay]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const sign = Number(btn.getAttribute('data-exec-custom-delay')) || 1;
-                const val = Math.abs(parseInt(toEnDigits(uiState.customDelayInput), 10) || 0);
-                if (!val) {
-                    showToast('مقدار دقیقه را وارد کنید');
-                    return;
-                }
-                applyBatchShift(uiState.selectedDate, sign * val);
-                uiState.delayOpen = false;
-                renderOverlay();
+        // یک ضربه روی کارت یا چیپ سنگ بزرگ = باز کردن Bottom Sheet ویرایش
+        overlay.querySelectorAll('[data-edit-block]').forEach(el => {
+            el.addEventListener('click', e => {
+                if (e.target.closest('[data-toggle-done]')) return;
+                e.preventDefault();
+                const id = el.getAttribute('data-edit-block');
+                const blk = uiState.store.blocks.find(b => b.id === id);
+                if (blk) openAddOrEditSheet(blk);
             });
         });
 
         overlay.querySelectorAll('[data-open-add]').forEach(btn => {
-            btn.addEventListener('click', () => openAddOrEditSheet(null));
-        });
-
-        // آکاردئون‌ها
-        overlay.querySelectorAll('[data-toggle-acc]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const key = btn.getAttribute('data-toggle-acc');
-                uiState.openAccordions[key] = !uiState.openAccordions[key];
-                renderOverlay();
-            });
-        });
-        overlay.querySelectorAll('[data-open-acc]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const key = btn.getAttribute('data-open-acc');
-                uiState.openAccordions[key] = true;
-                renderOverlay();
+            btn.addEventListener('click', e => {
+                e.preventDefault();
+                openAddOrEditSheet(null);
             });
         });
 
-        // چسباندن برنامه از متن + تیک‌زدن پارت‌ها در پیش‌نمایش
-        const pasteTa = overlay.querySelector('#tltb-paste-textarea');
-        if (pasteTa) {
-            pasteTa.addEventListener('input', () => { uiState.pasteRaw = pasteTa.value; });
+        overlay.querySelectorAll('[data-add-at-slot]').forEach(btn => {
+            btn.addEventListener('click', e => {
+                e.preventDefault();
+                const [s, en] = btn.getAttribute('data-add-at-slot').split(':').map(Number);
+                openAddOrEditSheet(null, { start: s, end: en });
+            });
+        });
+
+        /* ---- رویدادهای Bottom Sheet کشوی ابزار ---- */
+        if (uiState.toolsOpen) {
+            overlay.querySelector('#tltb-tools-backdrop')?.addEventListener('click', e => {
+                if (e.target.id === 'tltb-tools-backdrop') {
+                    uiState.toolsOpen = false;
+                    renderOverlay();
+                }
+            });
+            overlay.querySelector('[data-close-tools]')?.addEventListener('click', e => {
+                e.preventDefault();
+                uiState.toolsOpen = false;
+                renderOverlay();
+            });
+            overlay.querySelectorAll('[data-set-view]').forEach(btn => {
+                btn.addEventListener('click', e => {
+                    e.preventDefault();
+                    const [vm, sv] = btn.getAttribute('data-set-view').split(':');
+                    uiState.viewMode = vm;
+                    uiState.daySubView = sv || 'list';
+                    uiState.toolsOpen = false;
+                    renderOverlay();
+                });
+            });
+            overlay.querySelectorAll('[data-pick-tool]').forEach(btn => {
+                btn.addEventListener('click', e => {
+                    e.preventDefault();
+                    uiState.activeTool = btn.getAttribute('data-pick-tool');
+                    renderOverlay();
+                });
+            });
+
+            // پیست متن
+            const pasteTa = overlay.querySelector('#tltb-paste-textarea');
+            if (pasteTa) pasteTa.addEventListener('input', () => { uiState.pasteRaw = pasteTa.value; });
+            overlay.querySelector('#tltb-paste-target')?.addEventListener('change', e => {
+                uiState.pasteTargetMode = e.target.value;
+                renderOverlay();
+            });
+            overlay.querySelector('#tltb-paste-mode')?.addEventListener('change', e => {
+                uiState.pasteApplyMode = e.target.value;
+                renderOverlay();
+            });
+            overlay.querySelector('[data-preview-paste]')?.addEventListener('click', e => {
+                e.preventDefault();
+                const parsed = parseScheduleText(uiState.pasteRaw);
+                if (!parsed || !parsed.blocks.length) {
+                    showToast('هیچ تایم‌بلاکی در متن پیدا نشد');
+                    return;
+                }
+                if (parsed.detectedTarget) uiState.pasteTargetMode = parsed.detectedTarget;
+                if (parsed.detectedApplyMode) uiState.pasteApplyMode = parsed.detectedApplyMode;
+                uiState.pastePreview = parsed;
+                renderOverlay();
+            });
+            overlay.querySelectorAll('[data-paste-chk]').forEach(chk => {
+                chk.addEventListener('change', () => {
+                    const idx = Number(chk.getAttribute('data-paste-chk'));
+                    if (uiState.pastePreview?.blocks?.[idx]) {
+                        uiState.pastePreview.blocks[idx].selected = chk.checked;
+                        renderOverlay();
+                    }
+                });
+            });
+            overlay.querySelectorAll('[data-paste-select-all]').forEach(btn => {
+                btn.addEventListener('click', e => {
+                    e.preventDefault();
+                    const val = btn.getAttribute('data-paste-select-all') === '1';
+                    uiState.pastePreview?.blocks?.forEach(b => { b.selected = val; });
+                    renderOverlay();
+                });
+            });
+            overlay.querySelector('[data-apply-paste]')?.addEventListener('click', e => {
+                e.preventDefault();
+                if (!uiState.pastePreview?.blocks?.length) return;
+                const chosen = uiState.pastePreview.blocks.filter(b => b.selected);
+                if (!chosen.length) return showToast('هیچ پارتی انتخاب نشده است');
+                const hasInvalid = chosen.some(b => !b.title || (b.start !== null && b.end !== null && b.end <= b.start));
+                if (hasInvalid) return showToast('تیک موارد خطادار را بردارید یا متن را اصلاح کنید');
+
+                const targetDate = resolveTargetDateFromMode(uiState.pasteTargetMode);
+                const newBlocks = chosen.map(b => ({
+                    id: generateId('blk'),
+                    date: targetDate,
+                    title: b.title,
+                    note: b.note || '',
+                    category: b.category,
+                    color: b.color,
+                    start: b.start,
+                    end: b.end,
+                    done: false,
+                    domino: Boolean(b.domino)
+                }));
+                let nextAll = [...uiState.store.blocks];
+                if (uiState.pasteApplyMode === 'replace') nextAll = nextAll.filter(b => b.date !== targetDate);
+                uiState.store.blocks = enforceSingleDominoPerDay([...nextAll, ...newBlocks]);
+                uiState.store = saveStore(uiState.store, { backup: true });
+                uiState.selectedDate = targetDate;
+                uiState.weekStartISO = getSaturdayOfWeekISO(targetDate);
+                uiState.pasteRaw = '';
+                uiState.pastePreview = null;
+                uiState.toolsOpen = false;
+                renderOverlay();
+                showToast(`${newBlocks.length} پارت ذخیره شد ✓`);
+            });
+
+            // تأخیر / جلو انداختن گروهی
+            overlay.querySelectorAll('[data-exec-delay]').forEach(btn => {
+                btn.addEventListener('click', e => {
+                    e.preventDefault();
+                    if (applyBatchShift(uiState.selectedDate, Number(btn.getAttribute('data-exec-delay'))) > 0) {
+                        uiState.toolsOpen = false;
+                    }
+                    renderOverlay();
+                });
+            });
+            const delayInp = overlay.querySelector('#tltb-custom-delay-input');
+            if (delayInp) delayInp.addEventListener('input', () => { uiState.customDelayInput = delayInp.value; });
+            overlay.querySelectorAll('[data-exec-custom-delay]').forEach(btn => {
+                btn.addEventListener('click', e => {
+                    e.preventDefault();
+                    const sign = Number(btn.getAttribute('data-exec-custom-delay')) || 1;
+                    const val = Math.abs(parseInt(toEnDigits(uiState.customDelayInput), 10) || 0);
+                    if (!val) return showToast('مقدار دقیقه را وارد کنید');
+                    if (applyBatchShift(uiState.selectedDate, sign * val) > 0) uiState.toolsOpen = false;
+                    renderOverlay();
+                });
+            });
+
+            // کپی روتین
+            overlay.querySelector('#tltb-routine-target')?.addEventListener('change', e => { uiState.routineTarget = e.target.value; });
+            overlay.querySelector('#tltb-routine-mode')?.addEventListener('change', e => { uiState.routineMode = e.target.value; });
+            overlay.querySelector('[data-exec-routine]')?.addEventListener('click', e => {
+                e.preventDefault();
+                const srcBlocks = getBlocksForDate(uiState.selectedDate);
+                if (!srcBlocks.length) return showToast('روز مبدأ خالی است');
+                const targetDate = resolveTargetDateFromMode(uiState.routineTarget);
+                if (targetDate === uiState.selectedDate) return showToast('مبدأ و مقصد یکسان هستند');
+                if (uiState.routineMode === 'replace' && !window.confirm('برنامه فعلی روز مقصد جایگزین شود؟')) return;
+                const cloned = srcBlocks.map(b => ({ ...b, id: generateId('blk'), date: targetDate, done: false }));
+                let nextAll = [...uiState.store.blocks];
+                if (uiState.routineMode === 'replace') nextAll = nextAll.filter(b => b.date !== targetDate);
+                uiState.store.blocks = enforceSingleDominoPerDay([...nextAll, ...cloned]);
+                uiState.store = saveStore(uiState.store, { backup: true });
+                uiState.toolsOpen = false;
+                renderOverlay();
+                showToast(`کپی شد به ${getPersianDateInfo(targetDate).weekday} ✓`);
+            });
+
+            // انرژی و ارسال گروهی به تایمر
+            overlay.querySelectorAll('[data-timer-chk]').forEach(chk => {
+                chk.addEventListener('change', () => {
+                    const id = chk.getAttribute('data-timer-chk');
+                    if (chk.checked) uiState.selectedForTimer[id] = true;
+                    else delete uiState.selectedForTimer[id];
+                });
+            });
+            overlay.querySelector('[data-send-selected-timer]')?.addEventListener('click', e => {
+                e.preventDefault();
+                if (sendBlocksToStudyTimer(Object.keys(uiState.selectedForTimer))) {
+                    uiState.toolsOpen = false;
+                }
+                renderOverlay();
+            });
+
+            // بازبینی شب
+            overlay.querySelector('[data-save-review]')?.addEventListener('click', e => {
+                e.preventDefault();
+                const note = overlay.querySelector('#tltb-review-note')?.value || '';
+                const dayBlocks = getBlocksForDate(uiState.selectedDate);
+                uiState.store.finalized[uiState.selectedDate] = { note: note.trim(), completedAt: Date.now() };
+                uiState.store = saveStore(uiState.store);
+                saveNightReviewToNotes(uiState.selectedDate, note, dayBlocks.filter(b => b.done).length, dayBlocks.length);
+                showToast('بازبینی شب ذخیره شد 🌙');
+            });
+            overlay.querySelector('[data-carry-tomorrow]')?.addEventListener('click', e => {
+                e.preventDefault();
+                const undone = getBlocksForDate(uiState.selectedDate).filter(b => !b.done);
+                if (!undone.length) return;
+                const tomorrow = addDaysISO(uiState.selectedDate, 1);
+                const moved = undone.map(b => ({ ...b, id: generateId('blk'), date: tomorrow, domino: false }));
+                uiState.store.blocks.push(...moved);
+                uiState.store = saveStore(uiState.store, { backup: true });
+                uiState.toolsOpen = false;
+                renderOverlay();
+                showToast(`${moved.length} کار ناتمام به فردا منتقل شد`);
+            });
+
+            // سطل و پشتیبان
+            overlay.querySelector('[data-export-json]')?.addEventListener('click', e => {
+                e.preventDefault();
+                const blob = new Blob([JSON.stringify(uiState.store, null, 2)], { type: 'application/json' });
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = `tilo-timeblock-${getTehranTodayISO()}.json`;
+                a.click();
+            });
+            overlay.querySelector('#tltb-import-file')?.addEventListener('change', e => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = ev => {
+                    try {
+                        uiState.store = saveStore(JSON.parse(ev.target.result), { backup: true });
+                        renderOverlay();
+                        showToast('فایل پشتیبان بازیابی شد ✓');
+                    } catch (_) {
+                        showToast('فایل پشتیبان معتبر نیست');
+                    }
+                };
+                reader.readAsText(file);
+            });
+            overlay.querySelector('[data-restore-autobackup]')?.addEventListener('click', e => {
+                e.preventDefault();
+                const raw = localStorage.getItem(BACKUP_KEY);
+                if (!raw || !window.confirm('آخرین بکاپ خودکار بازگردانی شود؟')) return;
+                uiState.store = saveStore(raw, { backup: false });
+                renderOverlay();
+                showToast('بکاپ خودکار بازگردانی شد ✓');
+            });
+            overlay.querySelectorAll('[data-restore-trash]').forEach(btn => {
+                btn.addEventListener('click', e => {
+                    e.preventDefault();
+                    restoreFromTrash(btn.getAttribute('data-restore-trash'));
+                    renderOverlay();
+                });
+            });
+            overlay.querySelector('[data-empty-trash]')?.addEventListener('click', e => {
+                e.preventDefault();
+                if (!window.confirm('کل سطل بازیابی برای همیشه پاک شود؟')) return;
+                uiState.store.trash = [];
+                uiState.store = saveStore(uiState.store);
+                renderOverlay();
+                showToast('سطل بازیابی خالی شد');
+            });
         }
-        overlay.querySelector('#tltb-paste-target')?.addEventListener('change', e => {
-            uiState.pasteTargetMode = e.target.value;
-            renderOverlay();
-        });
-        overlay.querySelector('#tltb-paste-mode')?.addEventListener('change', e => {
-            uiState.pasteApplyMode = e.target.value;
-            renderOverlay();
-        });
-        overlay.querySelector('[data-preview-paste]')?.addEventListener('click', () => {
-            const parsed = parseScheduleText(uiState.pasteRaw);
-            if (!parsed || !parsed.blocks.length) {
-                showToast('هیچ تایم‌بلاکی در متن پیدا نشد');
-                return;
-            }
-            if (parsed.detectedTarget) uiState.pasteTargetMode = parsed.detectedTarget;
-            if (parsed.detectedApplyMode) uiState.pasteApplyMode = parsed.detectedApplyMode;
-            uiState.pastePreview = parsed;
-            renderOverlay();
-        });
-        overlay.querySelectorAll('[data-paste-chk]').forEach(chk => {
-            chk.addEventListener('change', () => {
-                const idx = Number(chk.getAttribute('data-paste-chk'));
-                if (uiState.pastePreview && uiState.pastePreview.blocks[idx]) {
-                    uiState.pastePreview.blocks[idx].selected = chk.checked;
-                    renderOverlay();
-                }
-            });
-        });
-        overlay.querySelectorAll('[data-paste-select-all]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const val = btn.getAttribute('data-paste-select-all') === '1';
-                if (uiState.pastePreview && Array.isArray(uiState.pastePreview.blocks)) {
-                    uiState.pastePreview.blocks.forEach(b => { b.selected = val; });
-                    renderOverlay();
-                }
-            });
-        });
-        overlay.querySelector('[data-apply-paste]')?.addEventListener('click', () => {
-            if (!uiState.pastePreview || !uiState.pastePreview.blocks.length) return;
-            const chosen = uiState.pastePreview.blocks.filter(b => b.selected);
-            if (!chosen.length) {
-                showToast('هیچ پارتی برای اعمال انتخاب نشده است');
-                return;
-            }
 
-            const hasInvalidSelected = chosen.some(b => !b.title || (b.start !== null && b.end !== null && b.end <= b.start));
-            if (hasInvalidSelected) {
-                showToast('لطفاً تیک پارت‌های دارای خطای قرمز را بردارید یا متن را اصلاح کنید');
-                return;
-            }
-
-            const targetDate = resolveTargetDateFromMode(uiState.pasteTargetMode);
-            const newBlocks = chosen.map(b => ({
-                id: generateId('blk'),
-                date: targetDate,
-                title: b.title,
-                note: b.note || '',
-                category: b.category,
-                color: b.color,
-                start: b.start,
-                end: b.end,
-                done: false,
-                domino: Boolean(b.domino)
-            }));
-
-            let nextAll = [...uiState.store.blocks];
-            if (uiState.pasteApplyMode === 'replace') {
-                nextAll = nextAll.filter(b => b.date !== targetDate);
-            }
-            nextAll = enforceSingleDominoPerDay([...nextAll, ...newBlocks]);
-
-            uiState.store.blocks = nextAll;
-            uiState.store = saveStore(uiState.store, { backup: true });
-            uiState.selectedDate = targetDate;
-            uiState.weekStartISO = getSaturdayOfWeekISO(targetDate);
-            uiState.pasteRaw = '';
-            uiState.pastePreview = null;
-            renderOverlay();
-            const tInfo = getPersianDateInfo(targetDate);
-            showToast(`${newBlocks.length} پارت روی ${tInfo.weekday} (${tInfo.shortDate}) ذخیره شد ✓`);
-        });
-
-        // کپی روتین (مبدأ → مقصد با toast شفاف)
-        overlay.querySelector('#tltb-routine-target')?.addEventListener('change', e => { uiState.routineTarget = e.target.value; });
-        overlay.querySelector('#tltb-routine-mode')?.addEventListener('change', e => { uiState.routineMode = e.target.value; });
-        overlay.querySelector('[data-exec-routine]')?.addEventListener('click', () => {
-            const sourceBlocks = getBlocksForDate(uiState.selectedDate);
-            if (!sourceBlocks.length) {
-                showToast('روز مبدأ خالی است');
-                return;
-            }
-            const targetDate = resolveTargetDateFromMode(uiState.routineTarget);
-            if (targetDate === uiState.selectedDate) {
-                showToast('روز مبدأ و مقصد یکسان هستند');
-                return;
-            }
-            const cloned = sourceBlocks.map(b => ({
-                ...b,
-                id: generateId('blk'),
-                date: targetDate,
-                done: false
-            }));
-
-            let nextAll = [...uiState.store.blocks];
-            if (uiState.routineMode === 'replace') {
-                nextAll = nextAll.filter(b => b.date !== targetDate);
-            }
-            nextAll = enforceSingleDominoPerDay([...nextAll, ...cloned]);
-            uiState.store.blocks = nextAll;
-            uiState.store = saveStore(uiState.store, { backup: true });
-            const srcInfo = getPersianDateInfo(uiState.selectedDate);
-            const dstInfo = getPersianDateInfo(targetDate);
-            renderOverlay();
-            showToast(`کپی شد: ${srcInfo.weekday} (${srcInfo.shortDate}) ← ${dstInfo.weekday} (${dstInfo.shortDate}) ✓`);
-        });
-
-        // بازبینی شب + ذخیره در دفترچه یادداشت tilo
-        overlay.querySelector('[data-save-review]')?.addEventListener('click', () => {
-            const note = overlay.querySelector('#tltb-review-note')?.value || '';
-            const dayBlocks = getBlocksForDate(uiState.selectedDate);
-            const doneCount = dayBlocks.filter(b => b.done).length;
-
-            uiState.store.finalized[uiState.selectedDate] = {
-                note: note.trim(),
-                completedAt: Date.now()
-            };
-            uiState.store = saveStore(uiState.store);
-            saveNightReviewToNotes(uiState.selectedDate, note, doneCount, dayBlocks.length);
-            showToast('بازبینی شب در تقویم و دفترچه یادداشت ذخیره شد 🌙');
-        });
-        overlay.querySelector('[data-carry-tomorrow]')?.addEventListener('click', () => {
-            const undone = getBlocksForDate(uiState.selectedDate).filter(b => !b.done);
-            if (!undone.length) return;
-            const tomorrow = addDaysISO(uiState.selectedDate, 1);
-            const moved = undone.map(b => ({
-                ...b,
-                id: generateId('blk'),
-                date: tomorrow,
-                domino: false
-            }));
-            uiState.store.blocks.push(...moved);
-            uiState.store = saveStore(uiState.store, { backup: true });
-            showToast(`${moved.length} کار ناتمام به فردا منتقل شد`);
-        });
-
-        // انتخاب گروهی تایمر
-        overlay.querySelectorAll('[data-timer-chk]').forEach(chk => {
-            chk.addEventListener('change', () => {
-                const id = chk.getAttribute('data-timer-chk');
-                if (chk.checked) uiState.selectedForTimer[id] = true;
-                else delete uiState.selectedForTimer[id];
-            });
-        });
-        overlay.querySelector('[data-send-selected-timer]')?.addEventListener('click', () => {
-            const ids = Object.keys(uiState.selectedForTimer);
-            sendBlocksToStudyTimer(ids);
-            renderOverlay();
-        });
-
-        // پشتیبان‌گیری و سطل زباله
-        overlay.querySelector('[data-export-json]')?.addEventListener('click', () => {
-            const blob = new Blob([JSON.stringify(uiState.store, null, 2)], { type: 'application/json' });
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = `tilo-timeblock-${getTehranTodayISO()}.json`;
-            a.click();
-        });
-        overlay.querySelector('#tltb-import-file')?.addEventListener('change', e => {
-            const file = e.target.files?.[0];
-            if (!file) return;
-            const reader = new FileReader();
-            reader.onload = ev => {
-                try {
-                    const parsed = JSON.parse(ev.target.result);
-                    uiState.store = saveStore(parsed, { backup: true });
-                    renderOverlay();
-                    showToast('فایل پشتیبان بازیابی شد ✓');
-                } catch (_) {
-                    showToast('فایل پشتیبان معتبر نیست');
-                }
-            };
-            reader.readAsText(file);
-        });
-        overlay.querySelector('[data-restore-autobackup]')?.addEventListener('click', () => {
-            const raw = localStorage.getItem(BACKUP_KEY);
-            if (!raw) return;
-            uiState.store = saveStore(raw, { backup: false });
-            renderOverlay();
-            showToast('آخرین بکاپ خودکار بازگردانی شد ✓');
-        });
-        overlay.querySelectorAll('[data-restore-trash]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                restoreFromTrash(btn.getAttribute('data-restore-trash'));
-                renderOverlay();
-            });
-        });
-
-        // رویدادهای باتم‌شیت افزودن / ویرایش
+        /* ---- رویدادهای Bottom Sheet افزودن / ویرایش بلوک ---- */
         if (uiState.sheetOpen) {
             overlay.querySelector('#tltb-sheet-backdrop')?.addEventListener('click', e => {
                 if (e.target.id === 'tltb-sheet-backdrop') {
@@ -3433,22 +1242,24 @@
                     renderOverlay();
                 }
             });
-            overlay.querySelector('[data-close-sheet]')?.addEventListener('click', () => {
+            overlay.querySelector('[data-close-sheet]')?.addEventListener('click', e => {
+                e.preventDefault();
                 uiState.sheetOpen = false;
                 renderOverlay();
             });
+
             overlay.querySelector('#tltb-form-title')?.addEventListener('input', e => { uiState.form.title = e.target.value; });
             overlay.querySelector('#tltb-form-note')?.addEventListener('input', e => { uiState.form.note = e.target.value; });
             overlay.querySelector('#tltb-form-hastime')?.addEventListener('change', e => {
                 uiState.form.hasTime = e.target.checked;
                 renderOverlay();
             });
-            overlay.querySelector('#tltb-form-domino')?.addEventListener('change', e => {
-                uiState.form.domino = e.target.checked;
-            });
+            overlay.querySelector('#tltb-form-domino')?.addEventListener('change', e => { uiState.form.domino = e.target.checked; });
+            overlay.querySelector('#tltb-form-done')?.addEventListener('change', e => { uiState.form.done = e.target.checked; });
 
             overlay.querySelectorAll('[data-pick-cat]').forEach(btn => {
-                btn.addEventListener('click', () => {
+                btn.addEventListener('click', e => {
+                    e.preventDefault();
                     const catId = btn.getAttribute('data-pick-cat');
                     uiState.form.category = catId;
                     uiState.form.color = CATEGORIES[catId].defaultColor;
@@ -3457,18 +1268,20 @@
             });
 
             overlay.querySelectorAll('[data-pick-color]').forEach(btn => {
-                btn.addEventListener('click', () => {
+                btn.addEventListener('click', e => {
+                    e.preventDefault();
                     uiState.form.color = normalizeHex6(btn.getAttribute('data-pick-color'));
                     renderOverlay();
                 });
             });
+
             const colorInp = overlay.querySelector('#tltb-form-color-input');
-            const colorHexLabel = overlay.querySelector('#tltb-form-color-hex');
+            const colorHex = overlay.querySelector('#tltb-form-color-hex');
             if (colorInp) {
                 colorInp.addEventListener('input', e => {
                     const hex = normalizeHex6(e.target.value);
                     uiState.form.color = hex;
-                    if (colorHexLabel) colorHexLabel.textContent = hex;
+                    if (colorHex) colorHex.textContent = hex;
                     overlay.querySelectorAll('[data-pick-color]').forEach(dot => {
                         dot.classList.toggle('active', dot.getAttribute('data-pick-color').toLowerCase() === hex);
                     });
@@ -3477,7 +1290,6 @@
 
             if (uiState.form.hasTime) {
                 syncWheelPositions(overlay, false);
-
                 overlay.querySelectorAll('[data-wheel-col]').forEach(col => {
                     const fieldKey = col.getAttribute('data-wheel-col');
                     const values = (fieldKey === 'startH' || fieldKey === 'endH') ? WHEEL_HOURS : WHEEL_MINUTES;
@@ -3487,9 +1299,7 @@
                         const val = values[idx];
                         if (uiState.form[fieldKey] !== val) {
                             uiState.form[fieldKey] = val;
-                            col.querySelectorAll('.tltb-wheel-item').forEach((item, i) => {
-                                item.classList.toggle('active', i === idx);
-                            });
+                            col.querySelectorAll('.tltb-wheel-item').forEach((item, i) => item.classList.toggle('active', i === idx));
                             updateLiveTimeFeedback(overlay);
                         }
                     }, { passive: true });
@@ -3500,21 +1310,19 @@
                             const val = Number(item.getAttribute('data-wheel-val'));
                             uiState.form[fieldKey] = val;
                             col.scrollTo({ top: idx * WHEEL_ITEM_HEIGHT, behavior: 'smooth' });
-                            col.querySelectorAll('.tltb-wheel-item').forEach((el, i) => {
-                                el.classList.toggle('active', i === idx);
-                            });
+                            col.querySelectorAll('.tltb-wheel-item').forEach((el, i) => el.classList.toggle('active', i === idx));
                             updateLiveTimeFeedback(overlay);
                         });
                     });
                 });
 
                 overlay.querySelectorAll('[data-quick-start]').forEach(btn => {
-                    btn.addEventListener('click', () => {
+                    btn.addEventListener('click', e => {
+                        e.preventDefault();
                         const [h, m] = btn.getAttribute('data-quick-start').split(':').map(Number);
                         const prev = getFormStartEndMinutes();
                         const dur = prev.end > prev.start ? (prev.end - prev.start) : 60;
-                        const newStart = h * 60 + m;
-                        const ep = minutesToWheelParts(Math.min(1435, newStart + dur));
+                        const ep = minutesToWheelParts(Math.min(1435, h * 60 + m + dur));
                         uiState.form.startH = h;
                         uiState.form.startM = m;
                         uiState.form.endH = ep.h;
@@ -3525,10 +1333,10 @@
                 });
 
                 overlay.querySelectorAll('[data-quick-dur]').forEach(btn => {
-                    btn.addEventListener('click', () => {
+                    btn.addEventListener('click', e => {
+                        e.preventDefault();
                         const dur = Number(btn.getAttribute('data-quick-dur'));
-                        const start = uiState.form.startH * 60 + uiState.form.startM;
-                        const ep = minutesToWheelParts(Math.min(1435, start + dur));
+                        const ep = minutesToWheelParts(Math.min(1435, uiState.form.startH * 60 + uiState.form.startM + dur));
                         uiState.form.endH = ep.h;
                         uiState.form.endM = ep.m;
                         syncWheelPositions(overlay, true);
@@ -3539,24 +1347,67 @@
                 bindFixOverlapButton(overlay);
             }
 
-            overlay.querySelector('[data-submit-form]')?.addEventListener('click', () => {
+            // اکشن‌های سریع داخل شیت ویرایش (جابه‌جایی ترتیب، شیفت ۱۵ دقیقه‌ای، ارسال به تایمر، حذف)
+            overlay.querySelectorAll('[data-sheet-move]').forEach(btn => {
+                btn.addEventListener('click', e => {
+                    e.preventDefault();
+                    if (!uiState.editingBlockId) return;
+                    const dir = Number(btn.getAttribute('data-sheet-move'));
+                    if (moveBlockOrder(uiState.editingBlockId, dir)) {
+                        const updated = uiState.store.blocks.find(b => b.id === uiState.editingBlockId);
+                        if (updated) openAddOrEditSheet(updated);
+                    }
+                });
+            });
+
+            overlay.querySelectorAll('[data-sheet-nudge]').forEach(btn => {
+                btn.addEventListener('click', e => {
+                    e.preventDefault();
+                    const delta = Number(btn.getAttribute('data-sheet-nudge'));
+                    const { start, end } = getFormStartEndMinutes();
+                    const dur = Math.max(15, end > start ? end - start : 60);
+                    const nextStart = Math.max(0, Math.min(1435 - dur, start + delta));
+                    const sp = minutesToWheelParts(nextStart);
+                    const ep = minutesToWheelParts(Math.min(1435, nextStart + dur));
+                    uiState.form.startH = sp.h;
+                    uiState.form.startM = sp.m;
+                    uiState.form.endH = ep.h;
+                    uiState.form.endM = ep.m;
+                    syncWheelPositions(overlay, true);
+                    updateLiveTimeFeedback(overlay);
+                });
+            });
+
+            overlay.querySelector('[data-send-single-timer]')?.addEventListener('click', e => {
+                e.preventDefault();
+                sendBlocksToStudyTimer([e.currentTarget.getAttribute('data-send-single-timer')]);
+            });
+
+            overlay.querySelector('[data-del-block]')?.addEventListener('click', e => {
+                e.preventDefault();
+                if (!window.confirm('این تایم‌بلاک به سطل بازیابی منتقل شود؟')) return;
+                deleteBlockToTrash(e.currentTarget.getAttribute('data-del-block'));
+                uiState.sheetOpen = false;
+                renderOverlay();
+            });
+
+            // ثبت فرم با جلوگیری از double-submit
+            overlay.querySelector('[data-submit-form]')?.addEventListener('click', e => {
+                e.preventDefault();
+                if (uiState.submitting) return;
                 const title = uiState.form.title.trim();
-                if (!title) {
-                    showToast('عنوان کار را وارد کنید');
-                    return;
-                }
+                if (!title) return showToast('عنوان کار را وارد کنید');
+
                 let start = null;
                 let end = null;
                 if (uiState.form.hasTime) {
                     const res = getFormStartEndMinutes();
                     start = res.start;
                     end = res.end;
-                    if (end <= start) {
-                        showToast('ساعت پایان باید بعد از ساعت شروع باشد');
-                        return;
-                    }
+                    if (end <= start) return showToast('ساعت پایان باید بعد از ساعت شروع باشد');
                 }
 
+                uiState.submitting = true;
                 upsertBlock({
                     id: uiState.editingBlockId,
                     date: uiState.selectedDate,
@@ -3566,15 +1417,17 @@
                     color: normalizeHex6(uiState.form.color),
                     start,
                     end,
+                    done: uiState.form.done,
                     domino: uiState.form.domino
                 });
                 uiState.sheetOpen = false;
+                uiState.submitting = false;
                 renderOverlay();
             });
         }
     }
 
-    /* ==================== باز و بسته کردن و اتصال به صفحه ==================== */
+    /* ==================== باز و بسته کردن + قفل اسکرول + لانچر غیرتداخلی ==================== */
 
     function openPlanner(dateISO = null) {
         uiState.store = loadStore();
@@ -3582,15 +1435,22 @@
             uiState.selectedDate = dateISO;
             uiState.weekStartISO = getSaturdayOfWeekISO(dateISO);
         }
-        uiState.isOpen = true;
+        if (!uiState.isOpen) {
+            lockBackgroundScroll();
+            uiState.isOpen = true;
+            uiState.toolsOpen = false;
+            uiState.sheetOpen = false;
+        }
         renderOverlay();
     }
 
     function closePlanner() {
+        if (!uiState.isOpen) return;
         uiState.isOpen = false;
         uiState.sheetOpen = false;
-        uiState.openActionMenuId = null;
+        uiState.toolsOpen = false;
         renderOverlay();
+        unlockBackgroundScroll();
     }
 
     function togglePlanner() {
@@ -3598,8 +1458,23 @@
         else openPlanner();
     }
 
+    function openTools(tabId = 'paste') {
+        if (!uiState.isOpen) openPlanner();
+        uiState.activeTool = tabId;
+        uiState.sheetOpen = false;
+        uiState.toolsOpen = true;
+        renderOverlay();
+    }
+
     function mountLauncher() {
         injectStyles();
+
+        // اگر index.html دکمه #tilo-martell-launcher را خودش ساخته، دکمه تکراری نساز
+        if (document.getElementById('tilo-martell-launcher')) {
+            const oldFloat = document.getElementById('tltb-floating-launcher');
+            if (oldFloat) oldFloat.remove();
+            return;
+        }
 
         const martellContainer = document.getElementById('tilo-martell');
         if (martellContainer) {
@@ -3608,7 +1483,7 @@
                 btn.type = 'button';
                 btn.id = 'tltb-launcher-btn';
                 btn.innerHTML = '<span>🌿</span><span>تایم‌بلاک زندگی</span>';
-                btn.addEventListener('click', () => openPlanner());
+                btn.addEventListener('click', e => { e.preventDefault(); openPlanner(); });
                 martellContainer.appendChild(btn);
             }
             const floating = document.getElementById('tltb-floating-launcher');
@@ -3617,13 +1492,13 @@
         }
 
         if (!document.getElementById('tltb-floating-launcher')) {
-            const wrap = document.createElement('div');
+            const wrap = document.createElement('aside');
             wrap.id = 'tltb-floating-launcher';
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.id = 'tltb-launcher-btn';
-            btn.innerHTML = '<span>🌿</span><span>تایم‌بلاک زندگی</span>';
-            btn.addEventListener('click', () => openPlanner());
+            btn.innerHTML = '<span>📅</span><span>تایم‌بلاک</span>';
+            btn.addEventListener('click', e => { e.preventDefault(); openPlanner(); });
             wrap.appendChild(btn);
             document.body.appendChild(wrap);
         }
@@ -3633,6 +1508,7 @@
         open: openPlanner,
         close: closePlanner,
         toggle: togglePlanner,
+        openTools,
         toggleBlockDomino: (id) => {
             const res = toggleBlockDomino(id);
             if (uiState.isOpen) renderOverlay();
@@ -3653,19 +1529,23 @@
 
     window.addEventListener('tilo:planner-updated', () => {
         uiState.store = loadStore();
-        if (uiState.isOpen) renderOverlay();
+        if (uiState.isOpen && !uiState.sheetOpen) renderOverlay();
     });
 
     setInterval(() => {
-        if (uiState.isOpen && !uiState.sheetOpen && uiState.viewMode === 'day' && uiState.daySubView === 'timeline' && uiState.selectedDate === getTehranTodayISO()) {
+        if (uiState.isOpen && !uiState.sheetOpen && !uiState.toolsOpen && uiState.viewMode === 'day' && uiState.daySubView === 'timeline' && uiState.selectedDate === getTehranTodayISO()) {
             renderOverlay();
         }
     }, 60000);
 
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape' && uiState.isOpen) {
+            e.preventDefault();
             if (uiState.sheetOpen) {
                 uiState.sheetOpen = false;
+                renderOverlay();
+            } else if (uiState.toolsOpen) {
+                uiState.toolsOpen = false;
                 renderOverlay();
             } else {
                 closePlanner();
@@ -3673,13 +1553,16 @@
         }
     });
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', () => {
-            mountLauncher();
-            setInterval(mountLauncher, 1500);
-        });
-    } else {
+    function boot() {
         mountLauncher();
-        setInterval(mountLauncher, 1500);
+        // چک غیرتهاجمی هر ۲.۵ ثانیه فقط وقتی هیچ‌یک از دو لانچر در صفحه نباشند
+        setInterval(() => {
+            if (!document.getElementById('tilo-martell-launcher') && !document.getElementById('tltb-floating-launcher') && !document.getElementById('tltb-launcher-btn')) {
+                mountLauncher();
+            }
+        }, 2500);
     }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+    else boot();
 })();
