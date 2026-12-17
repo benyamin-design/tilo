@@ -2258,6 +2258,142 @@
                 box-shadow: none !important;
             }
 
+
+            /* ==================== تقویم جدید Tilo: ماه، هفته و دستورکار ==================== */
+            .tltb-calendar-topbar { gap: 10px !important; padding: calc(12px + env(safe-area-inset-top,0px)) 18px 10px !important; }
+            .tltb-brand-line { display:flex; align-items:center; gap:10px; min-width:0; }
+            .tltb-calendar-mark { width:38px; height:38px; display:grid; place-items:center; border-radius:12px; background:var(--m-accent-soft); color:var(--m-accent); font-weight:900; font-size:17px; border:1px solid var(--m-border); }
+            .tltb-calendar-subtitle { display:block; font-size:10px; color:var(--m-muted); margin-top:1px; }
+            .tltb-calendar-topbar .tltb-date-title { font-size:16px; }
+            .tltb-calendar-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+            .tltb-period-nav { display:flex; align-items:center; gap:5px; }
+            .tltb-period-nav > span { font-size:12px; color:var(--m-muted); font-weight:700; margin-inline-start:5px; }
+            .tltb-period-nav .tltb-icon-circle { width:32px; height:32px; font-size:20px; }
+            .tltb-view-switch { display:flex; align-items:center; gap:2px; padding:3px; border:1px solid var(--m-border); background:var(--m-inset); border-radius:11px; }
+            .tltb-view-switch button { min-height:32px; padding:0 12px; border:0; border-radius:8px; background:transparent; color:var(--m-muted); font-family:inherit; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap; }
+            .tltb-view-switch button.active { background:var(--m-accent-solid); color:#fff; box-shadow:0 2px 6px rgba(0,0,0,.12); }
+            .tltb-scroll-month, .tltb-scroll-agenda, .tltb-scroll-week { padding:14px 18px 26px !important; }
+            .tltb-month-wrap { min-width:0; background:var(--m-surface); border:1px solid var(--m-border); border-radius:16px; overflow:hidden; }
+            .tltb-month-weekdays { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); background:var(--m-inset); border-bottom:1px solid var(--m-border); }
+            .tltb-month-weekdays > div { text-align:center; padding:11px 2px; font-size:11px; font-weight:800; color:var(--m-muted); }
+            .tltb-month-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); }
+            .tltb-month-cell { min-width:0; min-height:116px; position:relative; border-left:1px solid var(--m-border); border-bottom:1px solid var(--m-border); padding:6px 5px 22px; background:var(--m-surface); }
+            .tltb-month-cell:nth-child(7n) { border-left:0; }
+            .tltb-month-cell.is-outside { background:var(--m-inset); opacity:.58; }
+            .tltb-month-cell.is-today { background:var(--m-accent-soft); }
+            .tltb-month-cell.is-selected { box-shadow:inset 0 0 0 2px var(--m-accent); }
+            .tltb-month-date { display:flex; align-items:center; justify-content:center; gap:4px; min-width:27px; height:27px; border:0; border-radius:50%; padding:0 5px; background:transparent; color:var(--m-text); font-size:12px; font-weight:800; cursor:pointer; }
+            .tltb-month-cell.is-today .tltb-month-date { background:var(--m-accent-solid); color:#fff; }
+            .tltb-month-date i { font-size:8px; font-style:normal; }
+            .tltb-month-events { display:flex; flex-direction:column; gap:3px; margin-top:4px; min-width:0; }
+            .tltb-month-event { display:flex; align-items:center; gap:3px; width:100%; min-width:0; min-height:21px; padding:2px 5px; border:0; border-right:3px solid var(--event-color); border-radius:5px; background:color-mix(in srgb,var(--event-color) 16%,var(--m-surface)); color:var(--m-text); text-align:right; font-family:inherit; font-size:9px; font-weight:600; cursor:pointer; overflow:hidden; }
+            .tltb-month-event-time { flex:0 0 auto; font-size:8px; direction:ltr; color:var(--m-muted); }
+            .tltb-month-event-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+            .tltb-month-event.is-done { opacity:.48; text-decoration:line-through; }
+            .tltb-month-more { border:0; background:transparent; color:var(--m-accent); font-size:9px; font-weight:800; text-align:right; cursor:pointer; }
+            .tltb-month-add { position:absolute; bottom:3px; left:4px; width:21px; height:21px; border:0; border-radius:50%; background:transparent; color:var(--m-muted); font-size:17px; cursor:pointer; opacity:.0; }
+            .tltb-month-cell:hover .tltb-month-add, .tltb-month-add:focus-visible { opacity:1; background:var(--m-inset); }
+            .tltb-calendar-legend { display:flex; flex-wrap:wrap; gap:10px 15px; padding:10px 12px; border-top:1px solid var(--m-border); color:var(--m-muted); font-size:10px; }
+            .tltb-calendar-legend span { display:inline-flex; align-items:center; gap:5px; }
+            .tltb-calendar-legend i { width:7px; height:7px; border-radius:50%; display:inline-block; }
+            .tltb-week-overview { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:8px; align-items:stretch; }
+            .tltb-week-column { min-width:0; border:1px solid var(--m-border); border-radius:13px; background:var(--m-surface); overflow:hidden; display:flex; flex-direction:column; }
+            .tltb-week-column.is-today { border-color:var(--m-accent); }
+            .tltb-week-column-head { display:flex; flex-direction:column; align-items:center; gap:3px; padding:10px 3px; border:0; border-bottom:1px solid var(--m-border); background:var(--m-inset); color:var(--m-text); cursor:pointer; }
+            .tltb-week-column-head span { font-size:10px; color:var(--m-muted); font-weight:700; }
+            .tltb-week-column-head strong { font-size:17px; }
+            .tltb-week-column-head small { font-size:8px; color:var(--m-muted); }
+            .tltb-week-column-events { display:flex; flex-direction:column; gap:5px; padding:7px 5px; flex:1; }
+            .tltb-week-event { display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-width:0; min-height:38px; padding:5px; border:0; border-right:3px solid var(--event-color); border-radius:6px; background:color-mix(in srgb,var(--event-color) 15%,var(--m-surface)); color:var(--m-text); text-align:right; font-size:9px; cursor:pointer; }
+            .tltb-week-event small { font-size:8px; color:var(--m-muted); direction:ltr; }
+            .tltb-week-event span { width:100%; overflow-wrap:anywhere; }
+            .tltb-week-event.is-done { opacity:.48; text-decoration:line-through; }
+            .tltb-week-more,.tltb-week-add { border:1px dashed var(--m-border-strong); border-radius:7px; background:transparent; color:var(--m-muted); min-height:26px; font-size:10px; cursor:pointer; }
+            .tltb-week-add { font-size:16px; }
+            .tltb-week-total { padding:6px 3px; border-top:1px solid var(--m-border); text-align:center; color:var(--m-muted); font-size:9px; }
+            .tltb-agenda { display:flex; flex-direction:column; gap:10px; max-width:900px; margin:0 auto; }
+            .tltb-agenda-day { display:grid; grid-template-columns:78px minmax(0,1fr); gap:12px; padding:12px; background:var(--m-surface); border:1px solid var(--m-border); border-radius:14px; position:relative; }
+            .tltb-agenda-day.is-today { border-color:var(--m-accent); }
+            .tltb-agenda-date { display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:2px; border:0; border-left:1px solid var(--m-border); background:transparent; color:var(--m-text); cursor:pointer; }
+            .tltb-agenda-weekday { font-size:10px; color:var(--m-muted); }
+            .tltb-agenda-date strong { font-size:24px; line-height:1.2; }
+            .tltb-agenda-date small { font-size:10px; color:var(--m-muted); }
+            .tltb-agenda-items { display:flex; flex-direction:column; gap:5px; min-width:0; }
+            .tltb-agenda-item { display:flex; align-items:center; gap:8px; min-height:36px; width:100%; border:0; border-radius:8px; padding:6px 8px; background:var(--m-inset); color:var(--m-text); text-align:right; cursor:pointer; }
+            .tltb-agenda-time { width:48px; flex:0 0 48px; font-size:10px; color:var(--m-muted); direction:ltr; text-align:right; }
+            .tltb-agenda-dot { width:8px; height:8px; flex:0 0 8px; border-radius:50%; }
+            .tltb-agenda-title { flex:1; min-width:0; font-size:12px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+            .tltb-agenda-category,.tltb-agenda-done { font-size:11px; }
+            .tltb-agenda-item.is-done { opacity:.5; }
+            .tltb-agenda-item.is-done .tltb-agenda-title { text-decoration:line-through; }
+            .tltb-agenda-add { align-self:flex-start; border:0; background:transparent; color:var(--m-accent); font-size:10px; padding:5px 8px; cursor:pointer; }
+            .tltb-agenda-progress { position:absolute; bottom:0; right:12px; left:12px; height:2px; background:var(--m-inset); overflow:hidden; }
+            .tltb-agenda-progress span { display:block; height:100%; background:var(--m-accent); }
+            .tltb-agenda-empty { min-height:250px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:9px; text-align:center; color:var(--m-muted); background:var(--m-surface); border:1px dashed var(--m-border-strong); border-radius:16px; padding:24px; }
+            .tltb-agenda-empty strong { color:var(--m-text); font-size:14px; }
+            .tltb-agenda-empty span { font-size:11px; }
+            .tltb-agenda-empty-icon { width:48px; height:48px; display:grid; place-items:center; border-radius:15px; background:var(--m-accent-soft); color:var(--m-accent); font-size:25px; }
+
+            .tltb-week-scroll { overflow-x:auto; overflow-y:hidden; border:1px solid var(--m-border); border-radius:15px; background:var(--m-surface); scrollbar-width:thin; }
+            .tltb-week-grid { display:grid; grid-template-columns:52px minmax(700px,1fr); direction:rtl; min-width:752px; }
+            .tltb-week-time-axis { position:relative; border-left:1px solid var(--m-border); background:var(--m-inset); }
+            .tltb-week-hour { position:absolute; right:0; left:0; height:1px; border-top:1px solid var(--m-border); z-index:1; }
+            .tltb-week-hour span { position:absolute; top:-8px; right:4px; padding:0 2px; background:var(--m-inset); color:var(--m-muted); font:9px ui-monospace,monospace; direction:ltr; }
+            .tltb-week-days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); }
+            .tltb-week-grid-day { min-width:0; border-left:1px solid var(--m-border); }
+            .tltb-week-grid-day:last-child { border-left:0; }
+            .tltb-week-grid-head { position:sticky; top:0; z-index:4; width:100%; min-height:58px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; border:0; border-bottom:1px solid var(--m-border); background:var(--m-inset); color:var(--m-text); cursor:pointer; }
+            .tltb-week-grid-head span { font-size:9px; color:var(--m-muted); }
+            .tltb-week-grid-head strong { font-size:16px; }
+            .tltb-week-grid-head small { font-size:8px; color:var(--m-muted); }
+            .tltb-week-grid-day.is-today .tltb-week-grid-head { background:var(--m-accent-soft); color:var(--m-accent); }
+            .tltb-week-grid-track { position:relative; background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 63px,var(--m-border) 63px,var(--m-border) 64px); }
+            .tltb-week-grid-slot { position:absolute; right:0; left:0; width:100%; padding:0; border:0; background:transparent; cursor:pointer; z-index:0; }
+            .tltb-week-grid-slot:hover { background:var(--m-accent-soft); }
+            .tltb-week-grid-event { position:absolute; right:2px; left:2px; z-index:2; display:flex; flex-direction:column; align-items:flex-start; gap:2px; overflow:hidden; padding:4px 5px; border:0; border-right:3px solid var(--event-color); border-radius:6px; background:color-mix(in srgb,var(--event-color) 20%,var(--m-surface)); color:var(--m-text); text-align:right; cursor:pointer; }
+            .tltb-week-grid-event strong { width:100%; font-size:9px; line-height:1.35; overflow-wrap:anywhere; }
+            .tltb-week-grid-event small { font-size:8px; }
+            .tltb-week-grid-time { font:8px ui-monospace,monospace; color:var(--m-muted); direction:ltr; }
+            .tltb-week-grid-event.is-done { opacity:.45; text-decoration:line-through; }
+            .tltb-week-untimed { display:flex; flex-direction:column; gap:3px; padding:4px; border-top:1px solid var(--m-border); }
+            .tltb-week-untimed button { min-width:0; border:0; border-right:3px solid var(--event-color); border-radius:5px; background:var(--m-inset); color:var(--m-text); padding:4px; font-size:8px; text-align:right; overflow-wrap:anywhere; cursor:pointer; }
+            .tltb-week-grid-hint { padding:9px 10px; color:var(--m-muted); font-size:10px; text-align:center; }
+
+            @media (max-width:760px) {
+                .tltb-calendar-topbar { padding-inline:10px !important; }
+                .tltb-calendar-toolbar { align-items:flex-start; flex-direction:column; gap:8px; }
+                .tltb-view-switch { width:100%; }
+                .tltb-view-switch button { flex:1; padding-inline:5px; font-size:10px; }
+                .tltb-period-nav > span { display:none; }
+                .tltb-scroll-month, .tltb-scroll-agenda, .tltb-scroll-week { padding:9px 7px 22px !important; }
+                .tltb-month-cell { min-height:82px; padding:4px 2px 18px; }
+                .tltb-month-weekdays > div { padding:8px 1px; font-size:9px; }
+                .tltb-month-date { height:23px; min-width:23px; font-size:10px; }
+                .tltb-month-date i { display:none; }
+                .tltb-month-events { gap:2px; margin-top:2px; }
+                .tltb-month-event { min-height:17px; padding:1px 3px; border-right-width:2px; }
+                .tltb-month-event-time { display:none; }
+                .tltb-month-event-title { font-size:8px; }
+                .tltb-month-add { opacity:1; width:18px; height:18px; font-size:14px; }
+                .tltb-calendar-legend { gap:7px 10px; padding:8px; font-size:8px; }
+                .tltb-week-overview { grid-template-columns:repeat(2,minmax(0,1fr)); }
+                .tltb-week-column-head { flex-direction:row; justify-content:space-between; padding:9px; }
+                .tltb-week-column-head strong { font-size:14px; }
+                .tltb-week-column-head small { font-size:9px; }
+                .tltb-agenda-day { grid-template-columns:58px minmax(0,1fr); gap:8px; padding:9px; }
+                .tltb-agenda-date strong { font-size:20px; }
+                .tltb-agenda-time { width:42px; flex-basis:42px; font-size:9px; }
+                .tltb-agenda-title { font-size:11px; }
+            }
+            @media (max-width:380px) {
+                .tltb-month-cell { min-height:70px; }
+                .tltb-month-event-title { font-size:7px; }
+                .tltb-month-more { font-size:7px; }
+                .tltb-brand-line { gap:6px; }
+                .tltb-calendar-mark { width:32px; height:32px; }
+                .tltb-calendar-topbar .tltb-date-title { font-size:13px; }
+            }
+
             @media (prefers-reduced-motion: reduce) {
                 #tltb-overlay, #tltb-overlay *, #tltb-launcher-btn {
                     animation: none !important;
@@ -2284,10 +2420,168 @@
         el.textContent = uiState.toastMsg;
     }
 
+
+    /* ==================== تقویم ماهانه شمسی و دستورکار ==================== */
+
+    function getPersianCalendarParts(iso) {
+        const parts = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+            timeZone: 'Asia/Tehran', year: 'numeric', month: 'numeric', day: 'numeric'
+        }).formatToParts(parseISOToUTCNoon(iso));
+        const get = type => Number(toEnDigits(parts.find(p => p.type === type)?.value || 0));
+        return { year: get('year'), month: get('month'), day: get('day') };
+    }
+
+    function getPersianMonthStartISO(iso) {
+        let cursor = iso;
+        for (let i = 0; i < 32; i++) {
+            if (getPersianCalendarParts(cursor).day === 1) return cursor;
+            cursor = addDaysISO(cursor, -1);
+        }
+        return iso;
+    }
+
+    function getPersianMonthTitle(iso) {
+        return new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+            timeZone: 'Asia/Tehran', month: 'long', year: 'numeric'
+        }).format(parseISOToUTCNoon(iso));
+    }
+
+    function moveCalendarPeriod(delta) {
+        if (uiState.viewMode === 'month') {
+            const currentParts = getPersianCalendarParts(uiState.selectedDate);
+            const start = getPersianMonthStartISO(uiState.selectedDate);
+            const probe = addDaysISO(start, delta > 0 ? 35 : -1);
+            const nextStart = getPersianMonthStartISO(probe);
+            const target = addDaysISO(nextStart, Math.max(0, currentParts.day - 1));
+            const targetParts = getPersianCalendarParts(target);
+            const nextParts = getPersianCalendarParts(nextStart);
+            uiState.selectedDate = (targetParts.year === nextParts.year && targetParts.month === nextParts.month)
+                ? target
+                : addDaysISO(target, -1);
+        } else if (uiState.viewMode === 'week') {
+            uiState.selectedDate = addDaysISO(uiState.selectedDate, delta * 7);
+        } else if (uiState.viewMode === 'agenda') {
+            uiState.selectedDate = addDaysISO(uiState.selectedDate, delta * 14);
+        } else {
+            uiState.selectedDate = addDaysISO(uiState.selectedDate, delta);
+        }
+        uiState.weekStartISO = getSaturdayOfWeekISO(uiState.selectedDate);
+    }
+
+    function renderCalendarMonth() {
+        const monthStart = getPersianMonthStartISO(uiState.selectedDate);
+        const gridStart = getSaturdayOfWeekISO(monthStart);
+        const todayISO = getTehranTodayISO();
+        const monthParts = getPersianCalendarParts(monthStart);
+        const cells = [];
+
+        for (let i = 0; i < 42; i++) {
+            const dateISO = addDaysISO(gridStart, i);
+            const info = getPersianDateInfo(dateISO);
+            const parts = getPersianCalendarParts(dateISO);
+            const inMonth = parts.year === monthParts.year && parts.month === monthParts.month;
+            const blocks = getBlocksForDate(dateISO);
+            const visible = blocks.slice(0, 3);
+            const extra = Math.max(0, blocks.length - visible.length);
+            const classes = [
+                'tltb-month-cell',
+                inMonth ? '' : 'is-outside',
+                dateISO === todayISO ? 'is-today' : '',
+                dateISO === uiState.selectedDate ? 'is-selected' : ''
+            ].filter(Boolean).join(' ');
+
+            cells.push(`
+                <section class="${classes}" data-month-cell="${dateISO}">
+                    <button type="button" class="tltb-month-date" data-select-date="${dateISO}" aria-label="${info.weekday} ${info.fullDate}">
+                        <span>${info.dayNum}</span>
+                        ${dateISO === todayISO ? '<i>امروز</i>' : ''}
+                    </button>
+                    <div class="tltb-month-events">
+                        ${visible.map(b => {
+                            const cat = CATEGORIES[b.category] || CATEGORIES.deep;
+                            const time = b.start !== null ? `${minutesToHHMM(b.start)} ` : '';
+                            return `<button type="button" class="tltb-month-event ${b.done ? 'is-done' : ''}" data-edit-block="${b.id}" style="--event-color:${normalizeHex6(b.color)}" title="${escapeHtml(b.title)}"><span class="tltb-month-event-time">${time}</span><span class="tltb-month-event-title">${escapeHtml(b.title)}</span></button>`;
+                        }).join('')}
+                        ${extra ? `<button type="button" class="tltb-month-more" data-select-date="${dateISO}">+${extra} مورد دیگر</button>` : ''}
+                    </div>
+                    <button type="button" class="tltb-month-add" data-add-date="${dateISO}" aria-label="افزودن برای ${info.fullDate}">+</button>
+                </section>
+            `);
+        }
+
+        return `
+            <div class="tltb-month-wrap">
+                <div class="tltb-month-weekdays">${WEEKDAYS_FA.map(d => `<div>${d}</div>`).join('')}</div>
+                <div class="tltb-month-grid">${cells.join('')}</div>
+                <div class="tltb-calendar-legend">
+                    <span><i style="background:#10b981"></i> مطالعه</span>
+                    <span><i style="background:#38bdf8"></i> عمومی</span>
+                    <span><i style="background:#64748b"></i> استراحت</span>
+                    <span><i style="background:#f59e0b"></i> رشد فردی</span>
+                    <span><i style="background:#f43f5e"></i> سلامت</span>
+                </div>
+            </div>
+        `;
+    }
+
+    function renderAgendaView() {
+        const start = uiState.selectedDate;
+        const end = addDaysISO(start, 30);
+        const dates = [];
+        const grouped = new Map();
+        uiState.store.blocks
+            .filter(b => b.date >= start && b.date < end)
+            .sort((a, b) => a.date.localeCompare(b.date) || ((a.start ?? 1441) - (b.start ?? 1441)))
+            .forEach(b => {
+                if (!grouped.has(b.date)) grouped.set(b.date, []);
+                grouped.get(b.date).push(b);
+            });
+
+        for (let d = start; d < end; d = addDaysISO(d, 1)) {
+            if (grouped.has(d)) dates.push(d);
+        }
+        if (!dates.length) {
+            return `<div class="tltb-agenda-empty"><div class="tltb-agenda-empty-icon">▤</div><strong>در ۳۰ روز آینده برنامه‌ای ثبت نشده</strong><span>می‌توانی از همین‌جا یک فعالیت جدید اضافه کنی.</span><button type="button" class="tltb-btn is-primary" data-add-date="${start}">+ افزودن فعالیت</button></div>`;
+        }
+        return `<div class="tltb-agenda">${dates.map(dateISO => {
+            const info = getPersianDateInfo(dateISO);
+            const dayBlocks = grouped.get(dateISO);
+            const done = dayBlocks.filter(b => b.done).length;
+            return `<section class="tltb-agenda-day ${dateISO === getTehranTodayISO() ? 'is-today' : ''}">
+                <button type="button" class="tltb-agenda-date" data-select-date="${dateISO}">
+                    <span class="tltb-agenda-weekday">${info.weekday}</span>
+                    <strong>${info.dayNum}</strong>
+                    <small>${info.monthName}</small>
+                </button>
+                <div class="tltb-agenda-items">
+                    ${dayBlocks.map(b => {
+                        const cat = CATEGORIES[b.category] || CATEGORIES.deep;
+                        return `<button type="button" class="tltb-agenda-item ${b.done ? 'is-done' : ''}" data-edit-block="${b.id}" style="--event-color:${normalizeHex6(b.color)}">
+                            <span class="tltb-agenda-time">${b.start !== null ? minutesToHHMM(b.start) : 'بدون ساعت'}</span>
+                            <span class="tltb-agenda-dot" style="background:${normalizeHex6(b.color)}"></span>
+                            <span class="tltb-agenda-title">${escapeHtml(b.title)}</span>
+                            <span class="tltb-agenda-category">${cat.icon}</span>
+                            ${b.done ? '<span class="tltb-agenda-done">✓</span>' : ''}
+                        </button>`;
+                    }).join('')}
+                    <button type="button" class="tltb-agenda-add" data-add-date="${dateISO}">+ افزودن فعالیت</button>
+                </div>
+                <div class="tltb-agenda-progress"><span style="width:${dayBlocks.length ? done / dayBlocks.length * 100 : 0}%"></span></div>
+            </section>`;
+        }).join('')}</div>`;
+    }
+
     function renderTopHeaderAndWeek() {
         const todayISO = getTehranTodayISO();
         const selInfo = getPersianDateInfo(uiState.selectedDate);
         const isTodaySelected = uiState.selectedDate === todayISO;
+        const periodTitle = uiState.viewMode === 'month'
+            ? getPersianMonthTitle(uiState.selectedDate)
+            : uiState.viewMode === 'week'
+                ? `هفته ${selInfo.shortDate}`
+                : uiState.viewMode === 'agenda'
+                    ? `از ${selInfo.shortDate}`
+                    : `${selInfo.weekday}، ${selInfo.shortDate}`;
 
         const daysHtml = WEEKDAYS_SHORT_FA.map((shortName, idx) => {
             const dateISO = addDaysISO(uiState.weekStartISO, idx);
@@ -2295,34 +2589,38 @@
             const hasBlocks = uiState.store.blocks.some(b => b.date === dateISO);
             const isSelected = uiState.selectedDate === dateISO;
             const isToday = todayISO === dateISO;
-
-            return `
-                <button type="button"
-                    class="tltb-day-pill ${hasBlocks ? 'has-blocks' : ''} ${isSelected ? 'selected' : ''} ${isToday ? 'is-today' : ''}"
-                    data-select-date="${dateISO}"
-                    aria-label="${WEEKDAYS_FA[idx]} ${info.shortDate}">
-                    <span class="d-name">${shortName}</span>
-                    <span class="d-num">${info.dayNum}</span>
-                    <span class="d-dot"></span>
-                </button>
-            `;
+            return `<button type="button" class="tltb-day-pill ${hasBlocks ? 'has-blocks' : ''} ${isSelected ? 'selected' : ''} ${isToday ? 'is-today' : ''}" data-select-date="${dateISO}" aria-label="${WEEKDAYS_FA[idx]} ${info.shortDate}">
+                <span class="d-name">${shortName}</span><span class="d-num">${info.dayNum}</span><span class="d-dot"></span>
+            </button>`;
         }).join('');
 
+        const views = [
+            ['day', 'روز'],
+            ['week', 'هفته'],
+            ['month', 'ماه'],
+            ['agenda', 'دستورکار']
+        ];
         return `
-            <header class="tltb-topbar">
+            <header class="tltb-topbar tltb-calendar-topbar">
                 <div class="tltb-top-row">
-                    <h2 class="tltb-date-title">${selInfo.weekday}، ${selInfo.shortDate}</h2>
+                    <div class="tltb-brand-line"><span class="tltb-calendar-mark">T</span><div><h2 class="tltb-date-title">تقویم Tilo</h2><span class="tltb-calendar-subtitle">مدیریت زمان و برنامه‌ریزی زندگی</span></div></div>
                     <div class="tltb-top-btns">
                         ${!isTodaySelected ? `<button type="button" class="tltb-btn is-sm is-active" data-jump-today="1">امروز</button>` : ''}
-                        <button type="button" class="tltb-btn is-sm" data-open-tools="${escapeHtml(uiState.activeTool || 'notif')}" aria-label="ابزارها">⋯ ابزار</button>
+                        <button type="button" class="tltb-icon-circle" data-open-tools="${escapeHtml(uiState.activeTool || 'notif')}" aria-label="ابزارها" title="ابزارها">⋯</button>
                         <button type="button" class="tltb-icon-circle" data-close-planner="1" aria-label="بستن">×</button>
                     </div>
                 </div>
-                <div class="tltb-week-bar">
-                    <button type="button" class="tltb-week-arrow" data-nav-week="-7" aria-label="هفته قبل">‹</button>
-                    <div class="tltb-days-grid">${daysHtml}</div>
-                    <button type="button" class="tltb-week-arrow" data-nav-week="7" aria-label="هفته بعد">›</button>
+                <div class="tltb-calendar-toolbar">
+                    <div class="tltb-period-nav">
+                        <button type="button" class="tltb-icon-circle" data-nav-period="-1" aria-label="قبلی">‹</button>
+                        <button type="button" class="tltb-icon-circle" data-nav-period="1" aria-label="بعدی">›</button>
+                        <span>${periodTitle}</span>
+                    </div>
+                    <div class="tltb-view-switch" role="group" aria-label="نمای تقویم">
+                        ${views.map(([id,label]) => `<button type="button" class="${uiState.viewMode === id ? 'active' : ''}" data-set-calendar-view="${id}">${label}</button>`).join('')}
+                    </div>
                 </div>
+                ${uiState.viewMode === 'day' ? `<div class="tltb-week-bar"><button type="button" class="tltb-week-arrow" data-nav-week="-7" aria-label="هفته قبل">‹</button><div class="tltb-days-grid">${daysHtml}</div><button type="button" class="tltb-week-arrow" data-nav-week="7" aria-label="هفته بعد">›</button></div>` : ''}
             </header>
         `;
     }
@@ -2334,9 +2632,9 @@
             return acc;
         }, 0);
 
-        const viewLabel = uiState.viewMode === 'week'
-            ? 'نمای روز'
-            : (uiState.daySubView === 'list' ? 'محور ساعتی' : 'نمای لیست');
+        const viewLabel = uiState.viewMode === 'day'
+            ? (uiState.daySubView === 'list' ? 'محور ساعتی' : 'نمای لیست')
+            : 'نمای روز';
 
         return `
             <div class="tltb-summary-bar">
@@ -2624,28 +2922,57 @@
     }
 
     function renderWeekOverview() {
-        return WEEKDAYS_FA.map((dayName, idx) => {
-            const dateISO = addDaysISO(uiState.weekStartISO, idx);
+        const dates = WEEKDAYS_FA.map((_, idx) => addDaysISO(uiState.weekStartISO, idx));
+        const weekBlocks = dates.flatMap(date => getBlocksForDate(date));
+        const timed = weekBlocks.filter(b => b.start !== null && b.end !== null && b.end > b.start);
+        const minEventHour = timed.length ? Math.floor(Math.min(...timed.map(b => b.start)) / 60) : 6;
+        const maxEventHour = timed.length ? Math.ceil(Math.max(...timed.map(b => b.end)) / 60) : 22;
+        const startHour = Math.max(0, Math.min(6, minEventHour));
+        const endHour = Math.min(24, Math.max(22, maxEventHour));
+        const hourCount = Math.max(1, endHour - startHour);
+        const hourHeight = 64;
+        const totalHeight = hourCount * hourHeight;
+        const axis = Array.from({ length: hourCount + 1 }, (_, i) =>
+            `<div class="tltb-week-hour" style="top:${i * hourHeight}px"><span>${pad2(startHour + i)}:00</span></div>`
+        ).join('');
+
+        const columns = dates.map((dateISO, idx) => {
             const info = getPersianDateInfo(dateISO);
             const blocks = getBlocksForDate(dateISO);
-            const domino = blocks.find(b => b.domino);
-            const doneCount = blocks.filter(b => b.done).length;
-            const totalMins = blocks.reduce((acc, b) => (b.start !== null && b.end !== null ? acc + (b.end - b.start) : acc), 0);
-
-            return `
-                <button type="button" class="tltb-week-card" data-jump-day="${dateISO}">
-                    <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
-                        <strong style="font-size:13.5px; color:var(--m-accent);">${dayName} · ${info.shortDate}</strong>
-                        <span style="font-size:11.5px; color:var(--m-muted);"><span class="tltb-num">${doneCount}/${blocks.length}</span> · ${formatDurationFa(totalMins)}</span>
-                    </div>
-                    <div style="font-size:12px; color:var(--m-text); opacity:0.85; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                        ${domino
-                            ? `⭐ ${escapeHtml(domino.title)}`
-                            : (blocks.length ? blocks.slice(0, 2).map(b => escapeHtml(b.title)).join(' · ') : 'بدون برنامه')}
-                    </div>
+            const today = dateISO === getTehranTodayISO();
+            const events = blocks.filter(b => b.start !== null && b.end !== null && b.end > b.start).map(b => {
+                const top = Math.max(0, (b.start - startHour * 60) / 60 * hourHeight);
+                const height = Math.max(25, (b.end - b.start) / 60 * hourHeight - 3);
+                const cat = CATEGORIES[b.category] || CATEGORIES.deep;
+                return `<button type="button" class="tltb-week-grid-event ${b.done ? 'is-done' : ''}" data-edit-block="${b.id}" style="--event-color:${normalizeHex6(b.color)};top:${top}px;height:${height}px" title="${escapeHtml(b.title)}">
+                    <span class="tltb-week-grid-time">${minutesToHHMM(b.start)}–${minutesToHHMM(b.end)}</span>
+                    <strong>${escapeHtml(b.title)}</strong>
+                    <small>${cat.icon}${b.domino ? ' ⭐' : ''}</small>
+                </button>`;
+            }).join('');
+            const slots = Array.from({ length: hourCount }, (_, h) => {
+                const minute = (startHour + h) * 60;
+                return `<button type="button" class="tltb-week-grid-slot" style="top:${h * hourHeight}px;height:${hourHeight}px" data-week-add="${dateISO}|${minute}" aria-label="افزودن در ساعت ${pad2(startHour+h)}"></button>`;
+            }).join('');
+            const noTime = blocks.filter(b => b.start === null || b.end === null);
+            return `<section class="tltb-week-grid-day ${today ? 'is-today' : ''}">
+                <button type="button" class="tltb-week-grid-head" data-jump-day="${dateISO}">
+                    <span>${WEEKDAYS_SHORT_FA[idx]}</span><strong>${info.dayNum}</strong><small>${blocks.length ? `${blocks.filter(b=>b.done).length}/${blocks.length}` : '—'}</small>
                 </button>
-            `;
+                <div class="tltb-week-grid-track" style="height:${totalHeight}px">
+                    ${slots}${events}
+                </div>
+                ${noTime.length ? `<div class="tltb-week-untimed">${noTime.map(b => `<button type="button" data-edit-block="${b.id}" style="--event-color:${normalizeHex6(b.color)}">${escapeHtml(b.title)}</button>`).join('')}</div>` : ''}
+            </section>`;
         }).join('');
+
+        return `<div class="tltb-week-scroll">
+            <div class="tltb-week-grid">
+                <div class="tltb-week-time-axis" style="height:${totalHeight + 58}px">${axis.replace(/top:(\d+)px/g, (_, n) => `top:${Number(n) + 58}px`)}</div>
+                <div class="tltb-week-days">${columns}</div>
+            </div>
+            <div class="tltb-week-grid-hint">برای افزودن فعالیت، روی فضای خالی روز و ساعت موردنظر بزن.</div>
+        </div>`;
     }
 
     /* ==================== نمودار تعادل انرژی ==================== */
@@ -3381,9 +3708,12 @@
             ${renderSummaryStrip(dayBlocks)}
             ${renderNowNextBar()}
 
-            <div class="tltb-scroll-area">
+            <div class="tltb-scroll-area tltb-scroll-${uiState.viewMode}">
                 <div class="tltb-container">
-                    ${uiState.viewMode === 'day' ? renderDayView(dayBlocks) : renderWeekOverview()}
+                    ${uiState.viewMode === 'day' ? renderDayView(dayBlocks)
+                        : uiState.viewMode === 'week' ? renderWeekOverview()
+                        : uiState.viewMode === 'month' ? renderCalendarMonth()
+                        : renderAgendaView()}
                 </div>
             </div>
 
@@ -3414,12 +3744,29 @@
             closePlanner();
         });
 
+        overlay.querySelectorAll('[data-nav-period]').forEach(btn => {
+            btn.addEventListener('click', e => {
+                e.preventDefault();
+                moveCalendarPeriod(Number(btn.getAttribute('data-nav-period')) || 1);
+                renderOverlay();
+            });
+        });
+
+        overlay.querySelectorAll('[data-set-calendar-view]').forEach(btn => {
+            btn.addEventListener('click', e => {
+                e.preventDefault();
+                uiState.viewMode = btn.getAttribute('data-set-calendar-view') || 'day';
+                uiState.weekStartISO = getSaturdayOfWeekISO(uiState.selectedDate);
+                renderOverlay();
+            });
+        });
+
         overlay.querySelector('[data-jump-today]')?.addEventListener('click', e => {
             e.preventDefault();
             const today = getTehranTodayISO();
             uiState.selectedDate = today;
             uiState.weekStartISO = getSaturdayOfWeekISO(today);
-            uiState.viewMode = 'day';
+            uiState.weekStartISO = getSaturdayOfWeekISO(today);
             renderOverlay();
             const sc = overlay.querySelector('.tltb-scroll-area');
             if (sc) sc.scrollTop = 0;
@@ -3485,7 +3832,31 @@
                 e.preventDefault();
                 const id = el.getAttribute('data-edit-block');
                 const blk = uiState.store.blocks.find(b => b.id === id);
-                if (blk) openAddOrEditSheet(blk);
+                if (blk) {
+                    uiState.selectedDate = blk.date;
+                    uiState.weekStartISO = getSaturdayOfWeekISO(blk.date);
+                    openAddOrEditSheet(blk);
+                }
+            });
+        });
+
+        overlay.querySelectorAll('[data-week-add]').forEach(btn => {
+            btn.addEventListener('click', e => {
+                e.preventDefault();
+                const [dateISO, minuteText] = btn.getAttribute('data-week-add').split('|');
+                const start = Number(minuteText) || 0;
+                uiState.selectedDate = dateISO;
+                uiState.weekStartISO = getSaturdayOfWeekISO(dateISO);
+                openAddOrEditSheet(null, { start, end: Math.min(1435, start + 60) });
+            });
+        });
+
+        overlay.querySelectorAll('[data-add-date]').forEach(btn => {
+            btn.addEventListener('click', e => {
+                e.preventDefault();
+                uiState.selectedDate = btn.getAttribute('data-add-date');
+                uiState.weekStartISO = getSaturdayOfWeekISO(uiState.selectedDate);
+                openAddOrEditSheet(null);
             });
         });
 
