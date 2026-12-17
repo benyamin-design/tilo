@@ -1,5 +1,5 @@
 /**
- * tilo | ماژول تایم‌بلاک زندگی (Google Calendar Mobile Day Grid + Agenda + Week — v49 · launcher bind fix)
+ * tilo | ماژول تایم‌بلاک زندگی (Google Calendar Mobile Day Grid + Agenda + Week — v52 · full-length restore)
  * کلید اصلی (مقدس، بدون تغییر): tilo_martell_planner
  * کلید بکاپ خودکار: tilo_martell_planner_ai_backup
  * کلید رنگ‌های سفارشی اخیر: tilo_martell_custom_colors (حداکثر ۱۲ رنگ)
