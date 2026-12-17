@@ -1,9 +1,9 @@
 /**
- * tilo | ماژول تایم‌بلاک زندگی (سبک Google Calendar موبایل + دن مارتل)
+ * tilo | ماژول تایم‌بلاک زندگی (سبک Google Calendar موبایل + Corporate-Calm)
  * کلید اصلی (بدون تغییر): tilo_martell_planner
- * کلید رنگ‌های سفارشی اخیر: tilo_martell_custom_colors (حداکثر ۱۲ رنگ)
- * کلید تنظیمات یادآوری دستگاه: tilo_martell_notif_prefs
- * منطقه زمانی مرجع: Asia/Tehran | شروع هفته: شنبه
+ * کلید رنگ‌های سفارشی: tilo_martell_custom_colors (حداکثر ۱۲ رنگ اخیر)
+ * کلید تنظیمات یادآوری: tilo_martell_notif_prefs
+ * منطقه زمانی: Asia/Tehran | شروع هفته: شنبه
  */
 (function () {
     'use strict';
@@ -15,7 +15,7 @@
     const BACKUP_KEY = 'tilo_martell_planner_ai_backup';
     const CUSTOM_COLORS_KEY = 'tilo_martell_custom_colors';
     const NOTIF_PREFS_KEY = 'tilo_martell_notif_prefs';
-    const NOTIF_SENT_SESSION_KEY = 'tilo_martell_notif_sent_v1';
+    const NOTIF_SENT_SESSION_KEY = 'tilo_martell_notif_sent_v2';
     const TILO_PARTS_KEY = 'sp_pro_parts';
     const TILO_NOTES_KEY = 'tilo_notes';
     const SCHEMA_VERSION = 2;
@@ -96,8 +96,8 @@
     };
 
     const TOOLS_TABS = [
-        { id: 'paste', icon: '📋', label: 'پیست برنامه' },
         { id: 'notif', icon: '🔔', label: 'یادآوری' },
+        { id: 'paste', icon: '📋', label: 'پیست برنامه' },
         { id: 'delay', icon: '⏳', label: 'تأخیر / جلو' },
         { id: 'routine', icon: '🔁', label: 'کپی روتین' },
         { id: 'energy', icon: '⚡', label: 'انرژی و تایمر' },
@@ -145,31 +145,28 @@
         return Boolean(document.body && document.body.classList.contains('tilo-theme-day'));
     }
 
-    // ترکیب رنگ رویداد مثل Google Calendar برای خوانایی کامل روی پس‌زمینه رنگی
     function getEventCardColors(hex) {
         const safe = normalizeHex6(hex);
         const { r, g, b } = hexToRgb(safe);
         const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
 
         if (isDayTheme()) {
-            // حالت روز: پس‌زمینه رنگی کامل ملایم اما واضح + متن تیره خوانا
             return {
-                bg: hexToRgba(safe, lum > 0.72 ? 0.34 : 0.22),
-                border: hexToRgba(safe, 0.55),
+                bg: hexToRgba(safe, lum > 0.72 ? 0.34 : 0.21),
+                border: hexToRgba(safe, 0.45),
                 stripe: safe,
                 text: '#132018',
-                subText: '#32483b',
-                chipBg: hexToRgba(safe, 0.24)
+                subText: '#31473a',
+                chipBg: hexToRgba(safe, 0.22)
             };
         }
-        // حالت شب: پس‌زمینه رنگی پرمایه و آرام (شبیه رویدادهای تم تیره گوگل کلندر) + متن روشن خوانا
         return {
-            bg: hexToRgba(safe, lum < 0.25 ? 0.38 : 0.25),
-            border: hexToRgba(safe, 0.56),
+            bg: hexToRgba(safe, lum < 0.25 ? 0.38 : 0.24),
+            border: hexToRgba(safe, 0.48),
             stripe: safe,
-            text: '#f2f7f4',
-            subText: '#c5d6cc',
-            chipBg: 'rgba(10, 18, 14, 0.34)'
+            text: '#f3f7f5',
+            subText: '#c7d8ce',
+            chipBg: 'rgba(10, 18, 14, 0.32)'
         };
     }
 
@@ -387,7 +384,7 @@
         if (mainEl) mainEl.scrollTop = bodyScrollLock.mainTop;
     }
 
-    /* ==================== ذخیره رنگ‌های سفارشی اخیر و تنظیمات نوتیفیکیشن ==================== */
+    /* ==================== رنگ‌های سفارشی اخیر + موتور یادآوری (پیش از شروع و لحظه شروع) ==================== */
 
     function loadCustomColors() {
         try {
@@ -427,10 +424,7 @@
             if (!raw) return { enabled: false, leadMinutes: 10 };
             const parsed = JSON.parse(raw);
             const lead = [5, 10, 15].includes(Number(parsed?.leadMinutes)) ? Number(parsed.leadMinutes) : 10;
-            return {
-                enabled: Boolean(parsed?.enabled),
-                leadMinutes: lead
-            };
+            return { enabled: Boolean(parsed?.enabled), leadMinutes: lead };
         } catch (_) {
             return { enabled: false, leadMinutes: 10 };
         }
@@ -462,25 +456,18 @@
         }
     }
 
+    const sentNotifKeys = loadSentNotifSet();
+
     function markNotifSent(key) {
         sentNotifKeys.add(key);
         try {
-            const arr = Array.from(sentNotifKeys).slice(-80);
-            sessionStorage.setItem(NOTIF_SENT_SESSION_KEY, JSON.stringify(arr));
+            sessionStorage.setItem(NOTIF_SENT_SESSION_KEY, JSON.stringify(Array.from(sentNotifKeys).slice(-90)));
         } catch (_) {}
     }
 
-    const sentNotifKeys = loadSentNotifSet();
-
     async function dispatchBrowserNotification(title, body, tag = 'tilo-martell-rem') {
         if (getNotifPermissionState() !== 'granted') return false;
-        const options = {
-            body,
-            tag,
-            dir: 'rtl',
-            lang: 'fa',
-            renotify: true
-        };
+        const options = { body, tag, dir: 'rtl', lang: 'fa', renotify: true };
         try {
             if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistration === 'function') {
                 const reg = await navigator.serviceWorker.getRegistration();
@@ -503,7 +490,7 @@
         const perm = getNotifPermissionState();
         if (perm === 'unsupported') {
             saveNotifPrefs({ ...uiState.notifPrefs, enabled: false });
-            showToast('این مرورگر از اعلان وب پشتیبانی نمی‌کند');
+            showToast('این مرورگر از اعلان پشتیبانی نمی‌کند');
             return false;
         }
         if (!enable) {
@@ -513,7 +500,7 @@
         }
         if (perm === 'denied') {
             saveNotifPrefs({ ...uiState.notifPrefs, enabled: false });
-            showToast('مجوز اعلان در تنظیمات مرورگر مسدود شده است');
+            showToast('مجوز اعلان در تنظیمات مرورگر بسته است');
             return false;
         }
         let finalPerm = perm;
@@ -526,13 +513,49 @@
         }
         if (finalPerm === 'granted') {
             saveNotifPrefs({ ...uiState.notifPrefs, enabled: true });
-            showToast(`یادآوری فعال شد (${uiState.notifPrefs.leadMinutes} دقیقه قبل از هر کار) 🔔`);
+            showToast(`یادآوری فعال شد (${uiState.notifPrefs.leadMinutes} دقیقه قبل + لحظه شروع)`);
             checkUpcomingNotifications();
             return true;
         }
         saveNotifPrefs({ ...uiState.notifPrefs, enabled: false });
         showToast('مجوز اعلان تأیید نشد');
         return false;
+    }
+
+    function getNextAlertStatus() {
+        const perm = getNotifPermissionState();
+        const enabled = Boolean(uiState.notifPrefs.enabled && perm === 'granted');
+        const lead = uiState.notifPrefs.leadMinutes || 10;
+        const info = getNowNextInfo();
+
+        if (perm === 'unsupported') {
+            return { state: 'off', line: 'این مرورگر از اعلان وب پشتیبانی نمی‌کند.' };
+        }
+        if (perm === 'denied') {
+            return { state: 'error', line: 'مجوز اعلان مسدود است؛ از تنظیمات مرورگر آزاد کن.' };
+        }
+        if (!enabled) {
+            return { state: 'off', line: 'یادآوری روی این دستگاه خاموش است.' };
+        }
+        if (!info.next) {
+            return {
+                state: 'idle',
+                line: info.current ? 'بلوک بعدی برای امروز ثبت نشده است.' : 'برای امروز اعلان بعدی وجود ندارد.'
+            };
+        }
+
+        const startStr = minutesToHHMM(info.next.start);
+        const minsToStart = info.next.start - info.nowMins;
+        if (minsToStart <= lead) {
+            return {
+                state: 'active',
+                line: `لحظه شروع ${startStr} · ${info.next.title}`
+            };
+        }
+        return {
+            state: 'active',
+            line: `${lead} دقیقه قبل از ${startStr} · ${info.next.title}`
+        };
     }
 
     function checkUpcomingNotifications() {
@@ -549,24 +572,71 @@
         if (!todayTimed.length) return;
 
         const currentBlk = todayTimed.find(b => b.start <= nowMins && nowMins < b.end) || null;
+
+        // ۱) اعلان لحظه شروع بلوک
+        const startingNow = todayTimed.find(b => nowMins >= b.start && nowMins <= b.start + 1);
+        if (startingNow) {
+            const startKey = `${todayISO}|${startingNow.id}|start|${startingNow.start}`;
+            if (!sentNotifKeys.has(startKey)) {
+                markNotifSent(startKey);
+                dispatchBrowserNotification(
+                    `شروع شد: ${startingNow.title}`,
+                    `ساعت ${minutesToHHMM(startingNow.start)} تا ${minutesToHHMM(startingNow.end)}`,
+                    `tilo-start-${startingNow.id}`
+                );
+            }
+        }
+
+        // ۲) اعلان ۵ / ۱۰ / ۱۵ دقیقه قبل از شروع بلوک بعدی
         const dueNext = todayTimed.find(b => {
             const diff = b.start - nowMins;
             return diff > 0 && diff <= lead;
         });
+        if (dueNext) {
+            const preKey = `${todayISO}|${dueNext.id}|pre|${dueNext.start}|${lead}`;
+            if (!sentNotifKeys.has(preKey)) {
+                const minsLeft = dueNext.start - nowMins;
+                const bodyParts = [`شروع ${minutesToHHMM(dueNext.start)} (${minsLeft} دقیقه دیگر)`];
+                if (currentBlk && currentBlk.id !== dueNext.id) {
+                    bodyParts.push(`الان: ${currentBlk.title} تا ${minutesToHHMM(currentBlk.end)}`);
+                }
+                markNotifSent(preKey);
+                dispatchBrowserNotification(
+                    `تا ${minsLeft} دقیقه دیگر: ${dueNext.title}`,
+                    bodyParts.join(' · '),
+                    `tilo-pre-${dueNext.id}`
+                );
+            }
+        }
+    }
 
-        if (!dueNext) return;
-        const notifKey = `${todayISO}|${dueNext.id}|${dueNext.start}|${lead}`;
-        if (sentNotifKeys.has(notifKey)) return;
+    async function sendRealTestNotification() {
+        const perm = getNotifPermissionState();
+        if (perm !== 'granted') {
+            const ok = await toggleDeviceReminders(true);
+            if (!ok) return false;
+        }
+        const info = getNowNextInfo();
+        let title = 'تست اعلان tilo';
+        let body = 'یادآوری روی این دستگاه فعال است.';
 
-        const minsLeft = dueNext.start - nowMins;
-        const title = `یادآوری tilo: ${dueNext.title}`;
-        const lines = [`شروع ساعت ${minutesToHHMM(dueNext.start)} (تا ${minsLeft} دقیقه دیگر)`];
-        if (currentBlk && currentBlk.id !== dueNext.id) {
-            lines.push(`در حال اجرا: ${currentBlk.title} تا ${minutesToHHMM(currentBlk.end)}`);
+        if (info.current && info.next) {
+            title = `الان: ${info.current.title}`;
+            body = `تا ${minutesToHHMM(info.current.end)} · بعدی: ${info.next.title} از ${minutesToHHMM(info.next.start)}`;
+        } else if (info.current) {
+            title = `الان: ${info.current.title}`;
+            body = `تا ساعت ${minutesToHHMM(info.current.end)}`;
+        } else if (info.next) {
+            title = `کار بعدی: ${info.next.title}`;
+            body = `شروع ساعت ${minutesToHHMM(info.next.start)}`;
+        } else if (info.allDone) {
+            title = 'تایم‌بلاک tilo';
+            body = 'همه کارهای امروز انجام شد ✓';
         }
 
-        markNotifSent(notifKey);
-        dispatchBrowserNotification(title, lines.join(' · '), `tilo-blk-${dueNext.id}`);
+        const sent = await dispatchBrowserNotification(title, body, 'tilo-test-notif');
+        showToast(sent ? 'اعلان آزمایشی ارسال شد ✓' : 'ارسال اعلان انجام نشد');
+        return sent;
     }
 
     /* ==================== مدیریت داده اصلی (حفظ کامل اسکیمای v2) ==================== */
@@ -762,7 +832,7 @@
         daySubView: 'list',
         sheetOpen: false,
         toolsOpen: false,
-        activeTool: 'paste',
+        activeTool: 'notif',
         editingBlockId: null,
         submitting: false,
         form: {
@@ -797,7 +867,7 @@
         uiState.toastTimer = setTimeout(() => {
             uiState.toastMsg = '';
             renderToast();
-        }, 2800);
+        }, 2600);
     }
 
     /* ==================== پارسر آفلاین برنامه متنی ==================== */
@@ -1059,11 +1129,7 @@
         uiState.store = saveStore(uiState.store);
         if (blk.done) {
             try { if (navigator.vibrate) navigator.vibrate(14); } catch (_) {}
-            if (blk.domino) {
-                showToast('⭐ سنگ بزرگ امروز تیک خورد — بخش سخت روز رو بردی ✓');
-            } else {
-                showToast('انجام شد ✓');
-            }
+            showToast(blk.domino ? '⭐ سنگ بزرگ امروز تمام شد ✓' : 'انجام شد ✓');
         }
     }
 
@@ -1271,7 +1337,7 @@
         return false;
     }
 
-    /* ==================== استایل‌های موبایل‌اول (Google Calendar + Corporate-Calm) ==================== */
+    /* ==================== استایل‌های CSS (Google Calendar Mobile + Corporate-Calm) ==================== */
 
     function injectStyles() {
         if (document.getElementById('tltb-styles')) return;
@@ -1302,24 +1368,26 @@
                 font-size: 12.5px;
                 font-weight: 800;
                 cursor: pointer;
-                box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+                box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
                 direction: rtl;
                 touch-action: manipulation;
-                transition: transform 165ms cubic-bezier(0.2, 0, 0, 1);
+                transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
             }
             #tltb-launcher-btn:active { transform: scale(0.97); }
 
             html body > #tltb-overlay {
-                --m-bg: #111916;
-                --m-surface: #18231e;
-                --m-inset: #131c18;
-                --m-border: #2a3c33;
-                --m-border-strong: #3c5749;
+                --m-bg: #101815;
+                --m-surface: #17221d;
+                --m-inset: #121b17;
+                --m-border: #283a31;
+                --m-border-strong: #3b5548;
                 --m-accent: #8ec9ad;
                 --m-accent-solid: #2d5a47;
                 --m-accent-soft: rgba(45, 90, 71, 0.28);
                 --m-text: #eef3ef;
-                --m-muted: #93a89d;
+                --m-muted: #92a79c;
+                --m-ok: #6ee7b7;
+                --m-ok-soft: rgba(16, 185, 129, 0.14);
                 --m-danger: #f8988e;
                 --m-danger-soft: rgba(248, 152, 142, 0.14);
                 --m-warn: #e5c58c;
@@ -1341,7 +1409,7 @@
             }
             html body > #tltb-overlay.open {
                 display: flex !important;
-                animation: tltbFadeIn 220ms var(--m-ease) both;
+                animation: tltbFadeIn 200ms var(--m-ease) both;
             }
             body.tilo-theme-day #tltb-overlay {
                 --m-bg: #f4f4ef;
@@ -1352,8 +1420,10 @@
                 --m-accent: #2d5a47;
                 --m-accent-solid: #2d5a47;
                 --m-accent-soft: #e2ede5;
-                --m-text: #1f2d25;
-                --m-muted: #5a6d61;
+                --m-text: #1c2921;
+                --m-muted: #586c60;
+                --m-ok: #0f7650;
+                --m-ok-soft: #e2f5ec;
                 --m-danger: #b43c33;
                 --m-danger-soft: #faeae8;
                 --m-warn: #855c18;
@@ -1373,16 +1443,16 @@
                 unicode-bidi: isolate;
             }
             @keyframes tltbFadeIn { from { opacity: 0; } to { opacity: 1; } }
-            @keyframes tltbSheetUp { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
+            @keyframes tltbSheetUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
 
-            /* هدر خلوت + نوار هفته */
+            /* هدر متعادل و خلوت */
             .tltb-topbar {
                 background: var(--m-surface);
                 border-bottom: 1px solid var(--m-border);
                 padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 8px 12px;
                 display: flex;
                 flex-direction: column;
-                gap: 7px;
+                gap: 8px;
                 flex-shrink: 0;
             }
             .tltb-top-row {
@@ -1390,6 +1460,7 @@
                 align-items: center;
                 justify-content: space-between;
                 gap: 8px;
+                min-height: 36px;
             }
             .tltb-date-title {
                 margin: 0;
@@ -1400,34 +1471,63 @@
                 overflow: hidden;
                 text-overflow: ellipsis;
             }
-            .tltb-top-btns { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+            .tltb-top-btns {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                flex-shrink: 0;
+            }
+
+            /* سیستم دکمه‌ها (سلسله‌مراتب واضح: Primary > Soft > Ghost) */
             .tltb-btn {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
                 gap: 5px;
-                min-height: 40px;
-                padding: 0 12px;
+                min-height: 44px;
+                padding: 0 14px;
                 border-radius: 11px;
                 border: 1px solid var(--m-border);
                 background: var(--m-inset);
                 color: var(--m-text);
-                font-size: 12.5px;
+                font-size: 13px;
                 font-weight: 700;
                 cursor: pointer;
                 white-space: nowrap;
                 touch-action: manipulation;
-                transition: transform 155ms var(--m-ease), border-color 155ms var(--m-ease), background-color 155ms var(--m-ease);
+                transition: transform 150ms var(--m-ease), border-color 150ms var(--m-ease), background-color 150ms var(--m-ease);
             }
             .tltb-btn:active:not(:disabled) { transform: scale(0.97); }
             .tltb-btn:disabled { opacity: 0.42; cursor: not-allowed; }
-            .tltb-btn.is-primary { background: var(--m-accent-solid); border-color: var(--m-accent-solid); color: #ffffff; }
-            .tltb-btn.is-active { background: var(--m-accent-soft); border-color: var(--m-accent); color: var(--m-accent); }
-            .tltb-btn.is-danger { background: var(--m-danger-soft); border-color: var(--m-danger); color: var(--m-danger); }
-            .tltb-btn.is-sm { min-height: 34px; padding: 0 10px; font-size: 11.5px; border-radius: 9px; }
+            .tltb-btn.is-primary {
+                background: var(--m-accent-solid);
+                border-color: var(--m-accent-solid);
+                color: #ffffff;
+            }
+            .tltb-btn.is-active {
+                background: var(--m-accent-soft);
+                border-color: var(--m-accent);
+                color: var(--m-accent);
+            }
+            .tltb-btn.is-ghost {
+                background: transparent;
+                border-color: var(--m-border);
+                color: var(--m-muted);
+            }
+            .tltb-btn.is-danger {
+                background: var(--m-danger-soft);
+                border-color: var(--m-danger);
+                color: var(--m-danger);
+            }
+            .tltb-btn.is-sm {
+                min-height: 36px;
+                padding: 0 11px;
+                font-size: 12px;
+                border-radius: 10px;
+            }
             .tltb-icon-circle {
-                width: 38px;
-                height: 38px;
+                width: 36px;
+                height: 36px;
                 padding: 0;
                 border-radius: 10px;
                 border: 1px solid var(--m-border);
@@ -1440,41 +1540,63 @@
                 justify-content: center;
                 cursor: pointer;
                 touch-action: manipulation;
-                transition: transform 155ms var(--m-ease);
+                transition: transform 150ms var(--m-ease);
             }
             .tltb-icon-circle:active { transform: scale(0.95); }
 
-            .tltb-week-bar { display: flex; align-items: center; gap: 3px; }
+            /* نوار هفته لمسی */
+            .tltb-week-bar { display: flex; align-items: center; gap: 2px; }
             .tltb-week-arrow {
-                width: 30px; height: 42px; border-radius: 9px; border: none; background: transparent;
-                color: var(--m-muted); font-size: 18px; font-weight: 800; display: inline-flex;
-                align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; touch-action: manipulation;
+                width: 32px;
+                height: 44px;
+                border-radius: 9px;
+                border: none;
+                background: transparent;
+                color: var(--m-muted);
+                font-size: 18px;
+                font-weight: 800;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                cursor: pointer;
+                flex-shrink: 0;
+                touch-action: manipulation;
             }
             .tltb-week-arrow:active { background: var(--m-inset); transform: scale(0.95); }
             .tltb-days-grid { flex: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
             .tltb-day-pill {
-                min-height: 46px; padding: 3px 2px; border-radius: 10px; border: 1px solid transparent;
-                background: transparent; color: var(--m-text); display: flex; flex-direction: column;
-                align-items: center; justify-content: center; gap: 2px; cursor: pointer; touch-action: manipulation;
-                transition: transform 155ms var(--m-ease), background-color 155ms var(--m-ease);
+                min-height: 46px;
+                padding: 4px 2px;
+                border-radius: 11px;
+                border: 1px solid transparent;
+                background: transparent;
+                color: var(--m-text);
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                gap: 2px;
+                cursor: pointer;
+                touch-action: manipulation;
+                transition: transform 150ms var(--m-ease), background-color 150ms var(--m-ease);
             }
             .tltb-day-pill:active { transform: scale(0.95); }
             .tltb-day-pill .d-name { font-size: 10px; font-weight: 700; color: var(--m-muted); line-height: 1.1; }
-            .tltb-day-pill .d-num { font-size: 12.5px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; }
-            .tltb-day-pill .d-dot { width: 4px; height: 4px; border-radius: 50%; background: transparent; }
+            .tltb-day-pill .d-num { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; }
+            .tltb-day-pill .d-dot { width: 4px; height: 4px; border-radius: 50%; background: transparent; opacity: 0.85; }
             .tltb-day-pill.has-blocks .d-dot { background: var(--m-accent); }
             .tltb-day-pill.is-today { border-color: var(--m-border-strong); background: var(--m-inset); }
             .tltb-day-pill.selected { background: var(--m-accent-solid); border-color: var(--m-accent-solid); color: #ffffff; }
             .tltb-day-pill.selected .d-name, .tltb-day-pill.selected .d-num { color: #ffffff; }
             .tltb-day-pill.selected.has-blocks .d-dot { background: #ffffff; }
 
-            /* نوار خلاصه پیشرفت روز */
+            /* نوار خلاصه روز */
             .tltb-summary-bar {
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
                 gap: 8px;
-                padding: 6px 14px;
+                padding: 7px 14px;
                 background: var(--m-inset);
                 border-bottom: 1px solid var(--m-border);
                 font-size: 11.5px;
@@ -1487,7 +1609,7 @@
                 background: var(--m-surface);
                 color: var(--m-accent);
                 border-radius: 999px;
-                padding: 3px 10px;
+                padding: 4px 11px;
                 font-size: 11px;
                 font-weight: 800;
                 cursor: pointer;
@@ -1495,8 +1617,8 @@
                 touch-action: manipulation;
             }
 
-            /* نوار ثابت وضعیت «الان / بعدی» بالای لیست امروز */
-            .tltb-nownext-bar {
+            /* زبان بصری واحد برای وضعیت «الان / بعدی» (هم بالای لیست امروز و هم در بلوک ۱ تب یادآوری) */
+            .tltb-nownext-strip {
                 background: var(--m-surface);
                 border-bottom: 1px solid var(--m-border);
                 padding: 8px 14px;
@@ -1507,6 +1629,7 @@
             }
             .tltb-nn-row {
                 width: 100%;
+                min-height: 28px;
                 border: none;
                 background: transparent;
                 padding: 2px 0;
@@ -1514,17 +1637,17 @@
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
-                gap: 8px;
+                gap: 10px;
                 cursor: pointer;
                 color: var(--m-text);
-                font-size: 12px;
+                font-size: 12.5px;
                 touch-action: manipulation;
             }
             .tltb-nn-row.is-static { cursor: default; }
             .tltb-nn-left {
                 display: inline-flex;
                 align-items: center;
-                gap: 7px;
+                gap: 8px;
                 min-width: 0;
                 flex: 1;
             }
@@ -1535,7 +1658,12 @@
                 background: var(--m-accent);
                 flex-shrink: 0;
             }
-            .tltb-nn-dot.is-live { background: var(--m-now); box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.22); }
+            .tltb-nn-dot.is-live {
+                background: var(--m-now);
+                box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.22);
+            }
+            .tltb-nn-dot.is-ok { background: var(--m-ok); }
+            .tltb-nn-dot.is-muted { background: var(--m-muted); }
             .tltb-nn-tag {
                 font-size: 11px;
                 font-weight: 800;
@@ -1551,21 +1679,21 @@
                 white-space: nowrap;
             }
             .tltb-nn-time {
-                font-size: 11px;
+                font-size: 11.5px;
                 font-weight: 700;
                 color: var(--m-muted);
                 white-space: nowrap;
                 flex-shrink: 0;
             }
 
-            /* بدنه اصلی اسکرول‌پذیر */
+            /* بدنه اسکرول‌پذیر */
             .tltb-scroll-area {
                 flex: 1 1 0;
                 min-height: 0;
                 overflow-y: auto;
                 overscroll-behavior: contain;
                 -webkit-overflow-scrolling: touch;
-                padding: 10px 12px 22px 12px;
+                padding: 12px 12px 20px 12px;
             }
             .tltb-container {
                 max-width: 720px;
@@ -1575,12 +1703,14 @@
                 gap: 8px;
             }
 
+            /* چیپ فشرده سنگ بزرگ */
             .tltb-domino-strip {
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
                 gap: 8px;
-                padding: 8px 11px;
+                min-height: 40px;
+                padding: 7px 12px;
                 border-radius: 11px;
                 background: var(--m-accent-soft);
                 border: 1px solid var(--m-accent);
@@ -1594,27 +1724,27 @@
                 white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
             }
 
-            /* کارت کوتاه و رنگی رویداد (Google Calendar Mobile Style) */
+            /* کارت رویداد فشرده و تمام‌رنگی (Google Calendar Mobile) */
             .tltb-block-list { display: flex; flex-direction: column; gap: 6px; }
             .tltb-block-card {
                 display: flex;
                 align-items: center;
-                border-radius: 12px;
+                border-radius: 11px;
                 border: 1px solid var(--m-border);
-                border-right-width: 4.5px;
+                border-right-width: 4px;
                 overflow: hidden;
                 cursor: pointer;
                 touch-action: manipulation;
-                min-height: 54px;
-                transition: transform 155ms var(--m-ease), opacity 180ms var(--m-ease);
+                min-height: 48px;
+                transition: transform 150ms var(--m-ease), opacity 180ms var(--m-ease);
             }
             .tltb-block-card:active { transform: scale(0.985); }
-            .tltb-block-card.is-done { opacity: 0.54; }
+            .tltb-block-card.is-done { opacity: 0.52; }
             .tltb-block-card.is-done .tltb-blk-title { text-decoration: line-through; }
 
             .tltb-check-hit {
                 width: 44px;
-                min-height: 52px;
+                min-height: 48px;
                 flex-shrink: 0;
                 border: none;
                 background: transparent;
@@ -1626,28 +1756,25 @@
                 touch-action: manipulation;
             }
             .tltb-check-box {
-                width: 21px;
-                height: 21px;
-                border-radius: 7px;
+                width: 20px;
+                height: 20px;
+                border-radius: 6px;
                 border: 2px solid currentColor;
-                opacity: 0.72;
+                opacity: 0.75;
                 color: transparent;
                 display: flex;
                 align-items: center;
                 justify-content: center;
-                font-size: 12px;
+                font-size: 11.5px;
                 font-weight: 900;
-                transition: background-color 150ms, border-color 150ms, opacity 150ms;
+                transition: background-color 140ms, border-color 140ms, opacity 140ms;
             }
-            .tltb-check-box.checked {
-                opacity: 1;
-                color: #ffffff;
-            }
+            .tltb-check-box.checked { opacity: 1; color: #ffffff; }
 
             .tltb-blk-body {
                 flex: 1;
                 min-width: 0;
-                padding: 8px 2px 8px 11px;
+                padding: 7px 2px 7px 10px;
                 display: flex;
                 flex-direction: column;
                 gap: 2px;
@@ -1659,7 +1786,7 @@
                 gap: 6px;
             }
             .tltb-blk-time {
-                font-size: 11.5px;
+                font-size: 11px;
                 font-weight: 800;
                 font-variant-numeric: tabular-nums;
                 direction: ltr;
@@ -1672,7 +1799,7 @@
                 flex-shrink: 0;
             }
             .tltb-dur-chip {
-                font-size: 10.5px;
+                font-size: 10px;
                 font-weight: 800;
                 padding: 1px 6px;
                 border-radius: 6px;
@@ -1681,19 +1808,19 @@
                 margin: 0;
                 font-size: 13.5px;
                 font-weight: 800;
-                line-height: 1.35;
+                line-height: 1.3;
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
             }
 
-            /* خط «الان» واضح برای لیست و محور ساعتی */
+            /* خط قرمز «الان» */
             .tltb-now-line {
                 display: flex;
                 align-items: center;
                 gap: 7px;
                 color: var(--m-now);
-                font-size: 11px;
+                font-size: 10.5px;
                 font-weight: 900;
                 margin: 2px 0;
             }
@@ -1717,13 +1844,13 @@
             /* محور ساعتی */
             .tltb-timeline { display: flex; flex-direction: column; gap: 5px; }
             .tltb-tl-row { display: grid; grid-template-columns: 44px 1fr; gap: 8px; align-items: stretch; }
-            .tltb-tl-axis { display: flex; flex-direction: column; align-items: flex-end; padding-top: 8px; }
-            .tltb-tl-hour { font-size: 11px; font-weight: 800; color: var(--m-muted); font-variant-numeric: tabular-nums; direction: ltr; }
+            .tltb-tl-axis { display: flex; flex-direction: column; align-items: flex-end; padding-top: 7px; }
+            .tltb-tl-hour { font-size: 10.5px; font-weight: 800; color: var(--m-muted); font-variant-numeric: tabular-nums; direction: ltr; }
             .tltb-tl-rail { flex: 1; width: 2px; background: var(--m-border); margin: 4px 12px 0 0; border-radius: 2px; }
             .tltb-tl-host { position: relative; min-width: 0; }
             .tltb-free-slot {
-                width: 100%; display: flex; align-items: center; justify-content: space-between;
-                font-size: 11px; font-weight: 700; color: var(--m-muted); padding: 7px 11px;
+                width: 100%; min-height: 36px; display: flex; align-items: center; justify-content: space-between;
+                font-size: 11px; font-weight: 700; color: var(--m-muted); padding: 6px 10px;
                 border-radius: 10px; background: transparent; border: 1px dashed var(--m-border); cursor: pointer;
             }
             .tltb-now-overlay {
@@ -1738,14 +1865,15 @@
 
             .tltb-week-card {
                 width: 100%; text-align: right; background: var(--m-surface); border: 1px solid var(--m-border);
-                border-radius: 13px; padding: 11px 13px; cursor: pointer; display: flex; flex-direction: column; gap: 4px;
+                border-radius: 12px; padding: 11px 13px; cursor: pointer; display: flex; flex-direction: column; gap: 4px;
             }
             .tltb-week-card:active { transform: scale(0.985); }
             .tltb-empty {
-                text-align: center; padding: 30px 16px; border: 1px dashed var(--m-border);
+                text-align: center; padding: 28px 16px; border: 1px dashed var(--m-border);
                 border-radius: 14px; background: var(--m-surface);
             }
 
+            /* نوار پایین با CTA واحد */
             .tltb-bottom-dock {
                 background: var(--m-surface);
                 border-top: 1px solid var(--m-border);
@@ -1756,112 +1884,241 @@
             }
             .tltb-add-cta {
                 width: 100%; max-width: 520px; min-height: 46px; background: var(--m-accent-solid);
-                color: #ffffff; border: none; border-radius: 13px; padding: 10px 16px;
+                color: #ffffff; border: none; border-radius: 12px; padding: 10px 16px;
                 font-size: 14px; font-weight: 800; cursor: pointer; display: inline-flex;
                 align-items: center; justify-content: center; gap: 7px; touch-action: manipulation;
-                transition: transform 155ms var(--m-ease);
+                transition: transform 150ms var(--m-ease);
             }
             .tltb-add-cta:active { transform: scale(0.97); }
             .tltb-add-cta:disabled { opacity: 0.55; }
 
-            /* Bottom Sheets */
+            /* ==================== Bottom Sheets (افزودن/ویرایش و ابزارها) ==================== */
             .tltb-sheet-backdrop {
                 position: fixed; inset: 0; z-index: 2147483100; background: rgba(6, 12, 9, 0.68);
                 display: flex; align-items: flex-end; justify-content: center;
-                animation: tltbFadeIn 160ms var(--m-ease) both;
+                animation: tltbFadeIn 150ms var(--m-ease) both;
             }
             @media (min-width: 640px) { .tltb-sheet-backdrop { align-items: center; padding: 16px; } }
             .tltb-sheet {
                 background: var(--m-surface); border: 1px solid var(--m-border);
                 border-radius: 20px 20px 0 0; width: 100%; max-width: 500px; max-height: 92dvh;
                 display: flex; flex-direction: column; overflow: hidden;
-                animation: tltbSheetUp 240ms var(--m-ease) both;
+                animation: tltbSheetUp 230ms var(--m-ease) both;
             }
             @media (min-width: 640px) { .tltb-sheet { border-radius: 18px; } }
             .tltb-sheet-handle { width: 36px; height: 4px; border-radius: 99px; background: var(--m-border-strong); margin: 8px auto 0 auto; flex-shrink: 0; }
             .tltb-sheet-head {
                 display: flex; align-items: center; justify-content: space-between;
-                padding: 10px 15px; border-bottom: 1px solid var(--m-border); flex-shrink: 0;
+                padding: 10px 16px; border-bottom: 1px solid var(--m-border); flex-shrink: 0;
             }
             .tltb-sheet-body {
                 flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
-                padding: 13px 15px 16px 15px; display: flex; flex-direction: column; gap: 12px;
+                padding: 14px 16px 18px 16px; display: flex; flex-direction: column; gap: 12px;
             }
             .tltb-sheet-foot {
-                padding: 10px 15px calc(10px + env(safe-area-inset-bottom, 0px)) 15px;
+                padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)) 16px;
                 border-top: 1px solid var(--m-border); background: var(--m-surface); flex-shrink: 0;
             }
 
-            .tltb-label { display: block; font-size: 11.5px; font-weight: 700; color: var(--m-muted); margin-bottom: 5px; }
+            /* سلسله‌مراتب یکسان کارت‌های داخل کشوی ابزار و داشبورد یادآوری */
+            .tltb-section-kicker {
+                font-size: 11px;
+                font-weight: 800;
+                color: var(--m-muted);
+                margin: 0 0 6px 0;
+                display: block;
+            }
+            .tltb-panel-card {
+                background: var(--m-inset);
+                border: 1px solid var(--m-border);
+                border-radius: 12px;
+                padding: 12px;
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+            }
+            .tltb-panel-card.is-hero {
+                background: var(--m-accent-soft);
+                border-color: var(--m-accent);
+            }
+
+            /* تب یادآوری: بلوک اعلان بعدی، بج مجوز معنایی، Segmented Control و راهنمای جمع‌شده */
+            .tltb-next-alert-line {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                font-size: 13px;
+                font-weight: 800;
+                color: var(--m-text);
+                line-height: 1.5;
+            }
+            .tltb-next-alert-line.is-off {
+                color: var(--m-muted);
+                font-weight: 700;
+            }
+            .tltb-next-alert-line.is-error {
+                color: var(--m-danger);
+            }
+
+            .tltb-switch-row {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 12px;
+            }
+            .tltb-switch-btn {
+                width: 52px;
+                height: 30px;
+                border-radius: 999px;
+                border: 1.5px solid var(--m-border-strong);
+                background: var(--m-surface);
+                position: relative;
+                cursor: pointer;
+                padding: 0;
+                flex-shrink: 0;
+                touch-action: manipulation;
+                transition: background-color 180ms var(--m-ease), border-color 180ms;
+            }
+            .tltb-switch-btn::after {
+                content: '';
+                position: absolute;
+                top: 3px;
+                right: 3px;
+                width: 21px;
+                height: 21px;
+                border-radius: 50%;
+                background: var(--m-muted);
+                transition: transform 180ms var(--m-ease), background-color 180ms;
+            }
+            .tltb-switch-btn.is-on {
+                background: var(--m-accent-solid);
+                border-color: var(--m-accent-solid);
+            }
+            .tltb-switch-btn.is-on::after {
+                transform: translateX(-22px);
+                background: #ffffff;
+            }
+
+            .tltb-perm-pill {
+                display: flex;
+                align-items: center;
+                gap: 7px;
+                padding: 7px 10px;
+                border-radius: 9px;
+                font-size: 11.5px;
+                font-weight: 700;
+                line-height: 1.45;
+                background: var(--m-surface);
+                color: var(--m-muted);
+                border: 1px solid var(--m-border);
+            }
+            .tltb-perm-pill.is-ok {
+                background: var(--m-ok-soft);
+                color: var(--m-ok);
+                border-color: rgba(16, 185, 129, 0.35);
+            }
+            .tltb-perm-pill.is-err {
+                background: var(--m-danger-soft);
+                color: var(--m-danger);
+                border-color: rgba(248, 152, 142, 0.4);
+            }
+
+            /* Segmented Control برای ۵ / ۱۰ / ۱۵ دقیقه و سوییچ نماها */
+            .tltb-seg-control {
+                display: grid;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                gap: 4px;
+                padding: 4px;
+                border-radius: 11px;
+                background: var(--m-surface);
+                border: 1px solid var(--m-border);
+            }
+            .tltb-seg-control.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .tltb-seg-item {
+                min-height: 36px;
+                border: 1px solid transparent;
+                border-radius: 8px;
+                background: transparent;
+                color: var(--m-muted);
+                font-size: 12px;
+                font-weight: 700;
+                cursor: pointer;
+                touch-action: manipulation;
+                transition: background-color 150ms var(--m-ease), color 150ms, border-color 150ms;
+            }
+            .tltb-seg-item.active {
+                background: var(--m-accent-solid);
+                color: #ffffff;
+                font-weight: 800;
+            }
+
+            /* راهنمای جمع‌شده (Details) */
+            .tltb-guide-details {
+                border-radius: 11px;
+                background: var(--m-inset);
+                border: 1px solid var(--m-border);
+                overflow: hidden;
+            }
+            .tltb-guide-details summary {
+                list-style: none;
+                padding: 10px 12px;
+                font-size: 12px;
+                font-weight: 700;
+                color: var(--m-muted);
+                cursor: pointer;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                user-select: none;
+            }
+            .tltb-guide-details summary::-webkit-details-marker { display: none; }
+            .tltb-guide-details[open] summary {
+                color: var(--m-text);
+                border-bottom: 1px solid var(--m-border);
+            }
+            .tltb-guide-list {
+                margin: 0;
+                padding: 10px 26px 12px 12px;
+                font-size: 11.5px;
+                color: var(--m-muted);
+                line-height: 1.7;
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+            }
+
+            /* فرم‌ها و انتخابگر رنگ */
+            .tltb-label { display: block; font-size: 11.5px; font-weight: 700; color: var(--m-muted); margin-bottom: 6px; }
             .tltb-input, .tltb-select, .tltb-textarea {
                 width: 100%; min-height: 44px; background: var(--m-inset); color: var(--m-text);
                 border: 1px solid var(--m-border-strong); border-radius: 11px; padding: 9px 12px;
                 font-size: 16px; outline: none;
             }
-            .tltb-textarea { min-height: 74px; line-height: 1.7; resize: vertical; }
+            .tltb-textarea { min-height: 76px; line-height: 1.7; resize: vertical; }
             .tltb-input:focus, .tltb-select:focus, .tltb-textarea:focus { border-color: var(--m-accent); }
 
-            /* بخش رنگ بلافاصله زیر عنوان — پالت آماده + دایره‌های رنگ سفارشی ذخیره شده + Color Picker */
-            .tltb-color-box {
-                padding: 10px 11px;
-                border-radius: 12px;
-                background: var(--m-inset);
-                border: 1px solid var(--m-border);
-                display: flex;
-                flex-direction: column;
-                gap: 8px;
-            }
-            .tltb-color-row {
-                display: flex;
-                align-items: center;
-                flex-wrap: wrap;
-                gap: 8px;
-            }
+            .tltb-color-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
             .tltb-color-dot {
-                width: 29px;
-                height: 29px;
-                border-radius: 50%;
-                border: 2px solid transparent;
-                cursor: pointer;
-                padding: 0;
-                position: relative;
-                touch-action: manipulation;
-                transition: transform 140ms var(--m-ease), border-color 140ms;
+                width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent;
+                cursor: pointer; padding: 0; position: relative; touch-action: manipulation;
+                transition: transform 140ms var(--m-ease);
             }
             .tltb-color-dot:active { transform: scale(0.92); }
             .tltb-color-dot.active {
                 border-color: var(--m-text);
-                transform: scale(1.12);
-                box-shadow: 0 0 0 2px var(--m-surface), 0 0 0 4px var(--m-accent);
+                transform: scale(1.1);
+                box-shadow: 0 0 0 2px var(--m-inset), 0 0 0 4px var(--m-accent);
             }
             .tltb-color-dot.is-custom::after {
-                content: '';
-                position: absolute;
-                bottom: -2px;
-                left: -2px;
-                width: 8px;
-                height: 8px;
-                border-radius: 50%;
-                background: var(--m-surface);
-                border: 1.5px solid var(--m-text);
+                content: ''; position: absolute; bottom: -2px; left: -2px; width: 8px; height: 8px;
+                border-radius: 50%; background: var(--m-surface); border: 1.5px solid var(--m-text);
             }
-            .tltb-color-divider {
-                width: 1px;
-                height: 20px;
-                background: var(--m-border-strong);
-                margin: 0 2px;
-            }
+            .tltb-color-divider { width: 1px; height: 20px; background: var(--m-border-strong); margin: 0 2px; }
             .tltb-color-custom {
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                background: var(--m-surface);
-                border: 1px solid var(--m-border-strong);
-                border-radius: 999px;
-                padding: 3px 10px 3px 4px;
-                cursor: pointer;
+                display: inline-flex; align-items: center; gap: 6px; background: var(--m-surface);
+                border: 1px solid var(--m-border-strong); border-radius: 999px; padding: 3px 10px 3px 4px; cursor: pointer;
             }
-            .tltb-color-native { width: 24px; height: 24px; border: none; background: transparent; cursor: pointer; padding: 0; }
+            .tltb-color-native { width: 22px; height: 22px; border: none; background: transparent; cursor: pointer; padding: 0; }
 
             .tltb-cat-pills { display: flex; flex-wrap: wrap; gap: 6px; }
             .tltb-cat-pill {
@@ -1871,17 +2128,13 @@
             .tltb-cat-pill.active { color: #07150e; border-color: transparent; font-weight: 800; }
 
             /* چرخ ساعت ۲۴ ساعته */
-            .tltb-time-panel {
-                background: var(--m-inset); border: 1px solid var(--m-border); border-radius: 14px;
-                padding: 10px; display: flex; flex-direction: column; gap: 9px;
-            }
             .tltb-time-summary {
                 display: flex; align-items: center; justify-content: space-between;
-                padding: 6px 10px; background: var(--m-surface); border: 1px solid var(--m-border); border-radius: 10px;
+                padding: 7px 10px; background: var(--m-surface); border: 1px solid var(--m-border); border-radius: 10px;
             }
             .tltb-time-range-big { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; font-weight: 800; color: var(--m-accent); direction: ltr; }
             .tltb-wheel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-            .tltb-wheel-card { background: var(--m-surface); border: 1px solid var(--m-border); border-radius: 12px; padding: 6px; }
+            .tltb-wheel-card { background: var(--m-surface); border: 1px solid var(--m-border); border-radius: 11px; padding: 6px; }
             .tltb-wheel-title { font-size: 10.5px; font-weight: 700; color: var(--m-muted); text-align: center; margin-bottom: 4px; }
             .tltb-wheel-pair { position: relative; display: grid; grid-template-columns: 1fr 12px 1fr; align-items: center; height: 114px; direction: ltr; overflow: hidden; }
             .tltb-wheel-highlight {
@@ -1893,43 +2146,44 @@
             .tltb-wheel-col::-webkit-scrollbar { display: none; }
             .tltb-wheel-item { height: 38px; display: flex; align-items: center; justify-content: center; scroll-snap-align: center; font-family: ui-monospace, monospace; font-size: 14px; font-weight: 700; color: var(--m-muted); opacity: 0.45; cursor: pointer; user-select: none; }
             .tltb-wheel-item.active { color: var(--m-accent); opacity: 1; font-size: 16px; font-weight: 900; }
-            .tltb-chips-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+            .tltb-chips-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
-            /* کشوی ابزار و نوتیفیکیشن */
-            .tltb-tools-nav { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+            /* تب‌های کشوی ابزار */
+            .tltb-tools-nav {
+                display: flex;
+                gap: 6px;
+                overflow-x: auto;
+                padding: 2px 0 4px 0;
+                scrollbar-width: none;
+                -webkit-overflow-scrolling: touch;
+            }
             .tltb-tools-nav::-webkit-scrollbar { display: none; }
             .tltb-tool-tab {
-                min-height: 38px; padding: 0 11px; border-radius: 10px; border: 1px solid var(--m-border);
-                background: var(--m-inset); color: var(--m-muted); font-size: 12px; font-weight: 700;
-                white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+                min-height: 36px;
+                padding: 0 11px;
+                border-radius: 10px;
+                border: 1px solid var(--m-border);
+                background: var(--m-inset);
+                color: var(--m-muted);
+                font-size: 12px;
+                font-weight: 700;
+                white-space: nowrap;
+                cursor: pointer;
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+                flex-shrink: 0;
+                touch-action: manipulation;
+                transition: background-color 150ms var(--m-ease), color 150ms, border-color 150ms;
             }
-            .tltb-tool-tab.active { background: var(--m-accent-soft); border-color: var(--m-accent); color: var(--m-accent); }
-            .tltb-view-switch-row {
-                display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px;
-                border-radius: 12px; background: var(--m-inset); border: 1px solid var(--m-border);
-            }
-            .tltb-notif-card {
-                padding: 12px; border-radius: 12px; background: var(--m-inset); border: 1px solid var(--m-border);
-                display: flex; flex-direction: column; gap: 10px;
-            }
-            .tltb-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-            .tltb-switch-btn {
-                width: 48px; height: 28px; border-radius: 999px; border: 1px solid var(--m-border-strong);
-                background: var(--m-surface); position: relative; cursor: pointer; padding: 0;
-                transition: background-color 180ms var(--m-ease), border-color 180ms; flex-shrink: 0;
-            }
-            .tltb-switch-btn::after {
-                content: ''; position: absolute; top: 3px; right: 3px; width: 20px; height: 20px;
-                border-radius: 50%; background: var(--m-muted); transition: transform 180ms var(--m-ease), background-color 180ms;
-            }
-            .tltb-switch-btn.is-on { background: var(--m-accent-solid); border-color: var(--m-accent-solid); }
-            .tltb-switch-btn.is-on::after { transform: translateX(-20px); background: #ffffff; }
-            .tltb-info-note {
-                font-size: 11px; color: var(--m-muted); line-height: 1.7;
-                padding: 9px 11px; border-radius: 10px; background: var(--m-surface); border: 1px dashed var(--m-border);
+            .tltb-tool-tab.active {
+                background: var(--m-accent-solid);
+                border-color: var(--m-accent-solid);
+                color: #ffffff;
             }
 
-            .tltb-preview-box { background: var(--m-inset); border: 1px solid var(--m-border); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 7px; }
+            /* پیش‌نمایش پیست و انرژی */
+            .tltb-preview-box { background: var(--m-inset); border: 1px solid var(--m-border); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
             .tltb-preview-item { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; padding: 8px 9px; border-radius: 9px; border: 1px solid var(--m-border); border-right-width: 3.5px; cursor: pointer; }
             .tltb-preview-item.is-warn { border-color: var(--m-danger) !important; background: var(--m-danger-soft) !important; }
             .tltb-preview-item.is-unchecked { opacity: 0.45; }
@@ -1939,11 +2193,12 @@
             .tltb-gauge-center { position: absolute; bottom: 8px; left: 0; right: 0; text-align: center; pointer-events: none; }
             .tltb-gauge-total { font-size: 18px; font-weight: 900; color: var(--m-accent); line-height: 1.1; }
             .tltb-gauge-sub { font-size: 10.5px; color: var(--m-muted); margin-top: 2px; }
-            .tltb-energy-status { width: 100%; text-align: center; font-size: 12px; font-weight: 700; padding: 8px 10px; border-radius: 10px; background: var(--m-inset); border: 1px solid var(--m-border); }
+            .tltb-energy-status { width: 100%; text-align: center; font-size: 12px; font-weight: 700; padding: 8px 10px; border-radius: 10px; background: var(--m-surface); border: 1px solid var(--m-border); }
             .tltb-energy-legend { width: 100%; display: flex; flex-direction: column; gap: 7px; }
             .tltb-energy-row { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; }
             .tltb-energy-row-head { display: flex; align-items: center; justify-content: space-between; }
 
+            /* توست */
             html body > #tltb-toast {
                 position: fixed !important;
                 top: calc(14px + env(safe-area-inset-top, 0px));
@@ -1974,7 +2229,7 @@
         `;
         document.head.appendChild(style);
     }
-    /* ==================== رندر Toast، هدر، خلاصه و نوار وضعیت «الان / بعدی» ==================== */
+    /* ==================== رندر Toast، هدر، خلاصه و نوار واحد «الان / بعدی» ==================== */
 
     function renderToast() {
         let el = document.getElementById('tltb-toast');
@@ -2021,7 +2276,7 @@
                     <h2 class="tltb-date-title">${selInfo.weekday}، ${selInfo.shortDate}</h2>
                     <div class="tltb-top-btns">
                         ${!isTodaySelected ? `<button type="button" class="tltb-btn is-sm is-active" data-jump-today="1">امروز</button>` : ''}
-                        <button type="button" class="tltb-btn is-sm" data-open-tools="paste" aria-label="ابزارها">⋯ ابزار</button>
+                        <button type="button" class="tltb-btn is-sm" data-open-tools="${escapeHtml(uiState.activeTool || 'notif')}" aria-label="ابزارها">⋯ ابزار</button>
                         <button type="button" class="tltb-icon-circle" data-close-planner="1" aria-label="بستن">×</button>
                     </div>
                 </div>
@@ -2056,65 +2311,81 @@
         `;
     }
 
-    function renderNowNextBar() {
-        if (uiState.viewMode !== 'day' || uiState.selectedDate !== getTehranTodayISO()) return '';
-        const info = getNowNextInfo();
-        if (info.isEmpty) return '';
+    /**
+     * ردیف‌های مشترک «الان / بعدی» — با زبان بصری یکسان در بالای لیست امروز و بلوک ۱ تب یادآوری
+     */
+    function renderNowNextRowsHtml(info, interactive = true) {
+        if (info.isEmpty) {
+            return `
+                <div class="tltb-nn-row is-static">
+                    <span class="tltb-nn-left">
+                        <span class="tltb-nn-dot is-muted"></span>
+                        <span class="tltb-nn-title" style="color:var(--m-muted); font-weight:700;">برای امروز هنوز بلوکی ثبت نشده است</span>
+                    </span>
+                </div>
+            `;
+        }
 
         if (info.allDone) {
             return `
-                <div class="tltb-nownext-bar">
-                    <div class="tltb-nn-row is-static">
-                        <span class="tltb-nn-left">
-                            <span class="tltb-nn-dot"></span>
-                            <span class="tltb-nn-title">همه کارهای امروز انجام شد — خسته نباشی، وقت استراحت و ریکاوریه 🌿</span>
-                        </span>
-                    </div>
+                <div class="tltb-nn-row is-static">
+                    <span class="tltb-nn-left">
+                        <span class="tltb-nn-dot is-ok"></span>
+                        <span class="tltb-nn-title">همه کارهای امروز انجام شد ✓</span>
+                    </span>
                 </div>
             `;
         }
 
         if (info.dayEnded) {
             return `
-                <div class="tltb-nownext-bar">
-                    <div class="tltb-nn-row is-static">
-                        <span class="tltb-nn-left">
-                            <span class="tltb-nn-dot"></span>
-                            <span class="tltb-nn-title">بخش زمان‌بندی‌شده امروز تمام شد — شب آرامی داشته باش 🌙</span>
-                        </span>
-                        <span class="tltb-nn-time tltb-num">${minutesToHHMM(info.nowMins)}</span>
-                    </div>
+                <div class="tltb-nn-row is-static">
+                    <span class="tltb-nn-left">
+                        <span class="tltb-nn-dot is-ok"></span>
+                        <span class="tltb-nn-title">برنامه زمان‌بندی امروز به پایان رسید</span>
+                    </span>
+                    <span class="tltb-nn-time tltb-num">${minutesToHHMM(info.nowMins)}</span>
                 </div>
             `;
         }
 
-        let rowsHtml = '';
+        const rowTag = interactive ? 'button' : 'div';
+        const rowAttrs = id => interactive ? `type="button" data-edit-block="${id}"` : '';
+        const staticCls = interactive ? '' : ' is-static';
+
+        let html = '';
         if (info.current) {
-            rowsHtml += `
-                <button type="button" class="tltb-nn-row" data-edit-block="${info.current.id}">
+            html += `
+                <${rowTag} ${rowAttrs(info.current.id)} class="tltb-nn-row${staticCls}">
                     <span class="tltb-nn-left">
                         <span class="tltb-nn-dot is-live"></span>
                         <span class="tltb-nn-tag is-live">الان:</span>
                         <span class="tltb-nn-title">${escapeHtml(info.current.title)}</span>
                     </span>
                     <span class="tltb-nn-time">تا <span class="tltb-num">${minutesToHHMM(info.current.end)}</span></span>
-                </button>
+                </${rowTag}>
             `;
         }
         if (info.next) {
-            rowsHtml += `
-                <button type="button" class="tltb-nn-row" data-edit-block="${info.next.id}">
+            html += `
+                <${rowTag} ${rowAttrs(info.next.id)} class="tltb-nn-row${staticCls}">
                     <span class="tltb-nn-left">
                         <span class="tltb-nn-dot"></span>
                         <span class="tltb-nn-tag">بعدی:</span>
                         <span class="tltb-nn-title">${escapeHtml(info.next.title)}</span>
                     </span>
                     <span class="tltb-nn-time">از <span class="tltb-num">${minutesToHHMM(info.next.start)}</span></span>
-                </button>
+                </${rowTag}>
             `;
         }
+        return html;
+    }
 
-        return `<div class="tltb-nownext-bar">${rowsHtml}</div>`;
+    function renderNowNextBar() {
+        if (uiState.viewMode !== 'day' || uiState.selectedDate !== getTehranTodayISO()) return '';
+        const info = getNowNextInfo();
+        if (info.isEmpty) return '';
+        return `<div class="tltb-nownext-strip">${renderNowNextRowsHtml(info, true)}</div>`;
     }
 
     function renderDominoChip(dayBlocks) {
@@ -2146,15 +2417,15 @@
             <div class="tltb-block-card ${b.done ? 'is-done' : ''}"
                  data-edit-block="${b.id}"
                  style="background-color:${pal.bg}; border-color:${pal.border}; border-right-color:${pal.stripe}; color:${pal.text};">
-                <button type="button" class="tltb-check-hit" data-toggle-done="${b.id}" aria-label="انجام شد">
+                <button type="button" class="tltb-check-hit" data-toggle-done="${b.id}" aria-label="تغییر وضعیت انجام">
                     <span class="tltb-check-box ${b.done ? 'checked' : ''}" style="${checkStyle}">✓</span>
                 </button>
                 <div class="tltb-blk-body">
                     <div class="tltb-blk-top">
                         <span class="tltb-blk-time" style="color:${pal.subText};">${timeRange}</span>
                         <span class="tltb-blk-badges">
-                            ${b.domino ? `<span title="سنگ بزرگ روز" style="font-size:11.5px;">⭐</span>` : ''}
-                            ${b.note ? `<span title="دارای یادداشت" style="font-size:10.5px; opacity:0.8;">📝</span>` : ''}
+                            ${b.domino ? `<span title="سنگ بزرگ روز" style="font-size:11px;">⭐</span>` : ''}
+                            ${b.note ? `<span title="دارای یادداشت" style="font-size:10px; opacity:0.8;">📝</span>` : ''}
                             <span style="font-size:11px;" title="${escapeHtml(cat.label)}">${cat.icon}</span>
                             ${durChip ? `<span class="tltb-dur-chip tltb-num" style="background:${pal.chipBg}; color:${pal.text};">${durChip}</span>` : ''}
                         </span>
@@ -2179,15 +2450,15 @@
         const info = getPersianDateInfo(uiState.selectedDate);
         return `
             <div class="tltb-empty">
-                <div style="font-size:14px; font-weight:800; color:var(--m-text); margin-bottom:6px;">
+                <div style="font-size:14px; font-weight:800; color:var(--m-text); margin-bottom:4px;">
                     برنامه ${info.weekday} (${info.shortDate}) خالی است
                 </div>
-                <p style="margin:0 0 14px 0; font-size:12px; color:var(--m-muted); line-height:1.7;">
-                    اولین بلوک روزت را بساز یا برنامه متنی را یک‌جا پیست کن.
+                <p style="margin:0 0 14px 0; font-size:12px; color:var(--m-muted);">
+                    بلوک جدید بساز یا متن برنامه را یک‌جا پیست کن.
                 </p>
                 <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">
-                    <button type="button" class="tltb-btn is-primary" data-open-add="1">+ افزودن بلوک</button>
-                    <button type="button" class="tltb-btn" data-open-tools="paste">📋 پیست از متن</button>
+                    <button type="button" class="tltb-btn is-sm is-primary" data-open-add="1">+ افزودن بلوک</button>
+                    <button type="button" class="tltb-btn is-sm is-ghost" data-open-tools="paste">📋 پیست متن</button>
                 </div>
             </div>
         `;
@@ -2215,7 +2486,7 @@
         }
 
         if (untimed.length) {
-            if (timed.length) html += `<div class="tltb-label" style="margin:6px 2px 0 0;">بدون ساعت مشخص</div>`;
+            if (timed.length) html += `<div class="tltb-section-kicker" style="margin:8px 2px 2px 0;">بدون ساعت مشخص</div>`;
             html += untimed.map(renderBlockCard).join('');
         }
 
@@ -2298,7 +2569,7 @@
         if (untimed.length) {
             html += `
                 <div style="margin-top:10px;">
-                    <div class="tltb-label">بدون ساعت مشخص</div>
+                    <div class="tltb-section-kicker">بدون ساعت مشخص</div>
                     <div class="tltb-block-list">${untimed.map(renderBlockCard).join('')}</div>
                 </div>
             `;
@@ -2329,7 +2600,7 @@
                         <strong style="font-size:13.5px; color:var(--m-accent);">${dayName} · ${info.shortDate}</strong>
                         <span style="font-size:11.5px; color:var(--m-muted);"><span class="tltb-num">${doneCount}/${blocks.length}</span> · ${formatDurationFa(totalMins)}</span>
                     </div>
-                    <div style="font-size:12px; color:var(--m-text); opacity:0.85;">
+                    <div style="font-size:12px; color:var(--m-text); opacity:0.85; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
                         ${domino
                             ? `⭐ ${escapeHtml(domino.title)}`
                             : (blocks.length ? blocks.slice(0, 2).map(b => escapeHtml(b.title)).join(' · ') : 'بدون برنامه')}
@@ -2377,13 +2648,13 @@
         const deepPct = totalMins > 0 ? Math.round((minsByCat.deep / totalMins) * 100) : 0;
         const recPct = totalMins > 0 ? Math.round((minsByCat.recovery / totalMins) * 100) : 0;
 
-        let statusText = 'هنوز تایم‌بلاک زمان‌داری برای تحلیل انرژی ثبت نشده است.';
+        let statusText = 'هنوز تایم‌بلاک زمان‌داری ثبت نشده است.';
         if (totalMins > 0) {
-            if (studyMins >= 180 && recPct < 10) statusText = 'استراحت کم است؛ بین پارت‌های سنگین کمی ریکاوری اضافه کن.';
-            else if (deepPct > 70 && totalMins >= 240) statusText = 'فشار کار عمیق بالاست؛ برای حفظ تمرکز کمی تنوع یا استراحت بگذار.';
-            else if (studyMins === 0) statusText = 'هنوز پارت مطالعاتی زمان‌دار ثبت نشده است.';
-            else if (recPct >= 10 && studyMins >= 120) statusText = 'تعادل انرژی و مطالعه این روز عالی و پایدار است.';
-            else statusText = 'ترکیب انرژی متعادل است؛ به استراحت‌های کوتاه پایبند بمان.';
+            if (studyMins >= 180 && recPct < 10) statusText = 'استراحت کم است؛ بین پارت‌های سنگین کمی ریکاوری بگذار.';
+            else if (deepPct > 70 && totalMins >= 240) statusText = 'فشار کار عمیق بالاست؛ یک بازه تنفس اضافه کن.';
+            else if (studyMins === 0) statusText = 'پارت مطالعاتی زمان‌داری برای این روز ثبت نشده.';
+            else if (recPct >= 10 && studyMins >= 120) statusText = 'تعادل مطالعه و استراحت این روز پایدار است ✓';
+            else statusText = 'ترکیب انرژی متعادل است.';
         }
 
         const legendRows = Object.values(CATEGORIES).map(c => {
@@ -2400,7 +2671,7 @@
                             <strong style="color:var(--m-text);">${mins}m</strong> · ${pct}%
                         </span>
                     </div>
-                    <div style="height:6px; background:var(--m-inset); border-radius:99px; overflow:hidden;">
+                    <div style="height:6px; background:var(--m-surface); border-radius:99px; overflow:hidden;">
                         <div style="height:100%; width:${pct}%; background:${c.defaultColor}; border-radius:99px;"></div>
                     </div>
                 </div>
@@ -2425,7 +2696,108 @@
         `;
     }
 
-    /* ==================== کشوی ابزارها (لایه دوم — شامل یادآوری نوتیفیکیشن) ==================== */
+    /* ==================== داشبورد ۴-بلوکی تب «یادآوری» (بازطراحی کامل UI) ==================== */
+
+    function renderReminderDashboardHtml() {
+        const nowNext = getNowNextInfo();
+        const nextAlert = getNextAlertStatus();
+        const perm = getNotifPermissionState();
+        const isOn = Boolean(uiState.notifPrefs.enabled && perm === 'granted');
+
+        let permClass = '';
+        let permText = 'مجوز هنوز تنظیم نشده — برای فعال‌سازی سوییچ را بزن.';
+        if (perm === 'granted') {
+            permClass = 'is-ok';
+            permText = isOn ? 'مجوز فعال است · یادآوری قبل از شروع و لحظه شروع' : 'مجوز فعال است (سوییچ خاموش)';
+        } else if (perm === 'denied') {
+            permClass = 'is-err';
+            permText = 'مجوز مسدود است · از قفل کنار آدرس مرورگر، Notifications را Allow کن.';
+        } else if (perm === 'unsupported') {
+            permClass = 'is-err';
+            permText = 'این مرورگر از اعلان وب پشتیبانی نمی‌کند.';
+        }
+
+        const alertLineClass = nextAlert.state === 'error'
+            ? 'is-error'
+            : (nextAlert.state === 'off' || nextAlert.state === 'idle' ? 'is-off' : '');
+
+        return `
+            <div style="display:flex; flex-direction:column; gap:12px;">
+                <!-- بلوک ۱: وضعیت امروز (هم‌سبک با نوار الان/بعدی) -->
+                <div class="tltb-panel-card is-hero">
+                    <div style="display:flex; align-items:center; justify-content:space-between;">
+                        <span class="tltb-section-kicker" style="margin:0; color:var(--m-accent);">وضعیت امروز</span>
+                        <span class="tltb-num" style="font-size:11px; color:var(--m-muted);">تهران ${minutesToHHMM(nowNext.nowMins)}</span>
+                    </div>
+                    <div style="display:flex; flex-direction:column; gap:4px;">
+                        ${renderNowNextRowsHtml(nowNext, false)}
+                    </div>
+                </div>
+
+                <!-- بلوک ۲: اعلان بعدی -->
+                <div class="tltb-panel-card">
+                    <span class="tltb-section-kicker" style="margin:0;">اعلان بعدی</span>
+                    <div class="tltb-next-alert-line ${alertLineClass}">
+                        <span>${nextAlert.state === 'active' ? '🔔' : (nextAlert.state === 'error' ? '⚠️' : '🔕')}</span>
+                        <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(nextAlert.line)}</span>
+                    </div>
+                </div>
+
+                <!-- بلوک ۳: کنترل‌ها -->
+                <div class="tltb-panel-card">
+                    <div class="tltb-switch-row">
+                        <div>
+                            <strong style="font-size:14px; display:block; color:var(--m-text);">یادآوری این دستگاه</strong>
+                            <span style="font-size:11px; color:var(--m-muted);">قبل از شروع و در لحظه شروع بلوک</span>
+                        </div>
+                        <button type="button"
+                            class="tltb-switch-btn ${isOn ? 'is-on' : ''}"
+                            data-toggle-notif="${isOn ? '0' : '1'}"
+                            aria-pressed="${isOn ? 'true' : 'false'}"
+                            aria-label="یادآوری این دستگاه"></button>
+                    </div>
+
+                    <div class="tltb-perm-pill ${permClass}">${permText}</div>
+
+                    <div>
+                        <span class="tltb-section-kicker">زمان یادآوری پیش از شروع</span>
+                        <div class="tltb-seg-control" role="group" aria-label="زمان یادآوری">
+                            ${[5, 10, 15].map(m => `
+                                <button type="button"
+                                    class="tltb-seg-item ${uiState.notifPrefs.leadMinutes === m ? 'active' : ''}"
+                                    data-notif-lead="${m}">${m} دقیقه</button>
+                            `).join('')}
+                        </div>
+                    </div>
+
+                    <div style="display:grid; grid-template-columns:1fr auto; gap:8px; padding-top:2px;">
+                        <button type="button" class="tltb-btn is-primary" data-test-notif="1" ${perm === 'unsupported' ? 'disabled' : ''}>
+                            🔔 تست اعلان
+                        </button>
+                        <button type="button" class="tltb-btn is-ghost" data-refresh-notif="1">
+                            بروزرسانی
+                        </button>
+                    </div>
+                </div>
+
+                <!-- بلوک ۴: راهنما (پیش‌فرض جمع‌شده) -->
+                <details class="tltb-guide-details">
+                    <summary>
+                        <span>نمایش جزئیات و محدودیت‌های مرورگر</span>
+                        <span style="font-size:11px;">▾</span>
+                    </summary>
+                    <ul class="tltb-guide-list">
+                        <li>اعلان‌ها روی این دستگاه وقتی تب <strong>tilo</strong> باز باشد اجرا می‌شوند.</li>
+                        <li>در صورت بسته بودن کامل مرورگر، وب‌اپ آفلاین نمی‌تواند تضمینی برای ارسال اعلان بدهد.</li>
+                        <li>در آیفون (iOS 16.4+) ابتدا سایت را با <strong>Add to Home Screen</strong> نصب کن.</li>
+                        <li>دکمه «تست اعلان» متن واقعی کار الان و بعدی همین لحظه را ارسال می‌کند.</li>
+                    </ul>
+                </details>
+            </div>
+        `;
+    }
+
+    /* ==================== Bottom Sheet لایه دوم: کشوی ابزار ==================== */
 
     function renderToolsSheet(dayBlocks) {
         if (!uiState.toolsOpen) return '';
@@ -2435,7 +2807,9 @@
 
         let tabContent = '';
 
-        if (uiState.activeTool === 'paste') {
+        if (uiState.activeTool === 'notif') {
+            tabContent = renderReminderDashboardHtml();
+        } else if (uiState.activeTool === 'paste') {
             let previewHtml = '';
             if (uiState.pastePreview && Array.isArray(uiState.pastePreview.blocks)) {
                 const items = uiState.pastePreview.blocks;
@@ -2449,9 +2823,9 @@
                             <span style="font-size:11.5px; font-weight:800; color:var(--m-accent);">
                                 پیش‌نمایش (${checkedCount}/${items.length}) · ${targetInfo.weekday} ${targetInfo.shortDate}
                             </span>
-                            <div style="display:flex; gap:5px;">
-                                <button type="button" class="tltb-btn is-sm" data-paste-select-all="1">همه</button>
-                                <button type="button" class="tltb-btn is-sm" data-paste-select-all="0">هیچ‌کدام</button>
+                            <div style="display:flex; gap:6px;">
+                                <button type="button" class="tltb-btn is-sm is-ghost" data-paste-select-all="1">همه</button>
+                                <button type="button" class="tltb-btn is-sm is-ghost" data-paste-select-all="0">هیچ‌کدام</button>
                             </div>
                         </div>
                         ${items.map((b, idx) => {
@@ -2475,93 +2849,44 @@
             }
 
             tabContent = `
-                <div style="display:flex; flex-direction:column; gap:10px;">
-                    <textarea id="tltb-paste-textarea" class="tltb-textarea" rows="5" placeholder="مثال:&#10;شنبه جایگزین&#10;07:15 تا 08:45 | حسابان ۲ | دسته: عمیق | سنگ بزرگ&#10;09:00 تا 10:15 | فیزیک ۳ | تست فصل ۲">${escapeHtml(uiState.pasteRaw)}</textarea>
+                <div class="tltb-panel-card">
+                    <span class="tltb-section-kicker" style="margin:0;">متن برنامه را اینجا بچسبان</span>
+                    <textarea id="tltb-paste-textarea" class="tltb-textarea" rows="5" placeholder="شنبه جایگزین&#10;07:15 تا 08:45 | حسابان ۲ | دسته: عمیق | سنگ بزرگ&#10;09:00 تا 10:15 | فیزیک ۳ | تست فصل ۲">${escapeHtml(uiState.pasteRaw)}</textarea>
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
                         <div>
                             <label class="tltb-label">روز هدف</label>
                             <select id="tltb-paste-target" class="tltb-select">${getDaySelectorOptionsHtml(uiState.pasteTargetMode, true)}</select>
                         </div>
                         <div>
-                            <label class="tltb-label">حالت اعمال</label>
+                            <label class="tltb-label">روش اعمال</label>
                             <select id="tltb-paste-mode" class="tltb-select">
                                 <option value="replace" ${uiState.pasteApplyMode === 'replace' ? 'selected' : ''}>جایگزینی همان روز</option>
                                 <option value="append" ${uiState.pasteApplyMode === 'append' ? 'selected' : ''}>اضافه به همان روز</option>
                             </select>
                         </div>
                     </div>
-                    <button type="button" class="tltb-btn is-active" style="width:100%;" data-preview-paste="1">🔍 پیش‌نمایش و بررسی متن</button>
+                    <button type="button" class="tltb-btn is-primary" style="width:100%;" data-preview-paste="1">بررسی و پیش‌نمایش</button>
                     ${previewHtml}
-                </div>
-            `;
-        } else if (uiState.activeTool === 'notif') {
-            const perm = getNotifPermissionState();
-            const isOn = Boolean(uiState.notifPrefs.enabled && perm === 'granted');
-            const permLabels = {
-                granted: 'مجوز فعال است ✓',
-                denied: 'مجوز در تنظیمات مرورگر بسته شده',
-                default: 'هنوز درخواست مجوز داده نشده',
-                unsupported: 'این مرورگر از Notification API پشتیبانی نمی‌کند'
-            };
-
-            tabContent = `
-                <div class="tltb-notif-card">
-                    <div class="tltb-switch-row">
-                        <div>
-                            <strong style="font-size:13.5px; display:block;">یادآوری این دستگاه</strong>
-                            <span style="font-size:11px; color:var(--m-muted);">${permLabels[perm] || ''}</span>
-                        </div>
-                        <button type="button"
-                            class="tltb-switch-btn ${isOn ? 'is-on' : ''}"
-                            data-toggle-notif="${isOn ? '0' : '1'}"
-                            aria-pressed="${isOn ? 'true' : 'false'}"
-                            aria-label="تغییر وضعیت یادآوری"></button>
-                    </div>
-
-                    <div>
-                        <span class="tltb-label">زمان یادآوری قبل از شروع بلوک بعدی:</span>
-                        <div class="tltb-chips-row">
-                            ${[5, 10, 15].map(m => `
-                                <button type="button"
-                                    class="tltb-btn is-sm ${uiState.notifPrefs.leadMinutes === m ? 'is-active' : ''}"
-                                    data-notif-lead="${m}">${m} دقیقه قبل</button>
-                            `).join('')}
-                        </div>
-                    </div>
-
-                    ${isOn ? `
-                        <button type="button" class="tltb-btn is-sm" data-test-notif="1">🔔 ارسال اعلان آزمایشی</button>
-                    ` : ''}
-
-                    <div class="tltb-info-note">
-                        <strong>نکته شفاف درباره مرورگر و iOS:</strong><br>
-                        اعلان‌ها روی اندروید و دسکتاپ تا زمانی که تب <strong>tilo</strong> باز باشد (یا Service Worker فعال باشد) ارسال می‌شوند.
-                        در آیفون (iOS) وب‌اپلیکیشن‌ها فقط پس از <strong>Add to Home Screen</strong> (در iOS 16.4 به بالا) اعلان می‌گیرند و مرورگر هنگام بسته بودن کامل تب ممکن است تایمر پس‌زمینه را متوقف کند.
-                    </div>
                 </div>
             `;
         } else if (uiState.activeTool === 'delay') {
             tabContent = `
-                <div style="display:flex; flex-direction:column; gap:10px;">
-                    <p style="margin:0; font-size:12px; color:var(--m-muted); line-height:1.6;">
-                        جابه‌جایی گروهی کارهای انجام‌نشده و زمان‌دار <strong>${selInfo.weekday} (${selInfo.shortDate})</strong>:
-                    </p>
+                <div class="tltb-panel-card">
+                    <span class="tltb-section-kicker" style="margin:0;">جابه‌جایی کارهای مانده ${selInfo.weekday} (${selInfo.shortDate})</span>
                     <div class="tltb-chips-row">
-                        ${[-30, -15, 15, 30, 45, 60].map(m => `<button type="button" class="tltb-btn is-sm tltb-num" data-exec-delay="${m}">${m > 0 ? `+${m}` : `${m}`} دقیقه</button>`).join('')}
+                        ${[-30, -15, 15, 30, 45, 60].map(m => `<button type="button" class="tltb-btn is-sm tltb-num" data-exec-delay="${m}">${m > 0 ? `+${m}` : `${m}`}د</button>`).join('')}
                     </div>
                     <div style="display:flex; gap:8px; align-items:center;">
-                        <input type="number" id="tltb-custom-delay-input" class="tltb-input tltb-num" style="max-width:110px; text-align:center;" min="1" max="600" value="${escapeHtml(uiState.customDelayInput)}" />
+                        <input type="number" id="tltb-custom-delay-input" class="tltb-input tltb-num" style="max-width:104px; text-align:center;" min="1" max="600" value="${escapeHtml(uiState.customDelayInput)}" />
                         <button type="button" class="tltb-btn is-primary" style="flex:1;" data-exec-custom-delay="1">عقب (+)</button>
-                        <button type="button" class="tltb-btn" style="flex:1;" data-exec-custom-delay="-1">جلو (-)</button>
+                        <button type="button" class="tltb-btn is-ghost" style="flex:1;" data-exec-custom-delay="-1">جلو (-)</button>
                     </div>
                 </div>
             `;
         } else if (uiState.activeTool === 'routine') {
             tabContent = `
-                <div style="display:flex; flex-direction:column; gap:10px;">
-                    <p style="margin:0; font-size:12px; color:var(--m-muted);">
-                        مبدأ: <strong>${selInfo.weekday} (${selInfo.shortDate})</strong> — <span class="tltb-num">${dayBlocks.length}</span> بلوک
-                    </p>
+                <div class="tltb-panel-card">
+                    <span class="tltb-section-kicker" style="margin:0;">مبدأ: ${selInfo.weekday} (${selInfo.shortDate}) · ${dayBlocks.length} بلوک</span>
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
                         <div>
                             <label class="tltb-label">روز مقصد</label>
@@ -2580,66 +2905,70 @@
             `;
         } else if (uiState.activeTool === 'energy') {
             tabContent = `
-                <div style="display:flex; flex-direction:column; gap:12px;">
+                <div class="tltb-panel-card">
+                    <span class="tltb-section-kicker" style="margin:0;">تعادل انرژی ${selInfo.weekday}</span>
                     ${renderEnergyChartHtml(dayBlocks)}
-                    ${studyBlocks.length ? `
-                        <div style="border-top:1px solid var(--m-border); padding-top:10px; display:flex; flex-direction:column; gap:6px;">
-                            <span class="tltb-label" style="margin:0;">ارسال گروهی به صف تایمر مطالعه:</span>
+                </div>
+                ${studyBlocks.length ? `
+                    <div class="tltb-panel-card">
+                        <span class="tltb-section-kicker" style="margin:0;">ارسال گروهی به صف تایمر</span>
+                        <div style="display:flex; flex-direction:column; gap:6px;">
                             ${studyBlocks.map(b => `
-                                <label style="display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:10px; background:var(--m-inset); border:1px solid var(--m-border); font-size:12.5px; cursor:pointer;">
+                                <label style="display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:10px; background:var(--m-surface); border:1px solid var(--m-border); font-size:12.5px; cursor:pointer;">
                                     <input type="checkbox" data-timer-chk="${b.id}" ${uiState.selectedForTimer[b.id] ? 'checked' : ''} />
-                                    <span style="flex:1;">${escapeHtml(b.title)}</span>
+                                    <span style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(b.title)}</span>
                                     <span class="tltb-num" style="font-size:11px; color:var(--m-muted);">${b.start !== null ? formatCompactDuration(b.end - b.start) : '60د'}</span>
                                 </label>
                             `).join('')}
-                            <button type="button" class="tltb-btn is-primary" style="width:100%;" data-send-selected-timer="1">⏱️ ارسال انتخاب‌شده‌ها به تایمر</button>
                         </div>
-                    ` : ''}
-                </div>
+                        <button type="button" class="tltb-btn is-primary" style="width:100%;" data-send-selected-timer="1">⏱️ ارسال به صف تایمر</button>
+                    </div>
+                ` : ''}
             `;
         } else if (uiState.activeTool === 'review') {
             tabContent = `
-                <div style="display:flex; flex-direction:column; gap:10px;">
-                    <div style="display:flex; justify-content:space-between; font-size:12px;">
-                        <span>انجام‌شده: <strong class="tltb-num" style="color:var(--m-accent);">${dayBlocks.filter(b => b.done).length}</strong></span>
-                        <span>باقی‌مانده: <strong class="tltb-num" style="color:var(--m-warn);">${dayBlocks.filter(b => !b.done).length}</strong></span>
+                <div class="tltb-panel-card">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span class="tltb-section-kicker" style="margin:0;">بازبینی شب ${selInfo.weekday}</span>
+                        <span style="font-size:11.5px; color:var(--m-muted);"><strong class="tltb-num" style="color:var(--m-accent);">${dayBlocks.filter(b => b.done).length}</strong> از <span class="tltb-num">${dayBlocks.length}</span></span>
                     </div>
                     <textarea id="tltb-review-note" class="tltb-textarea" rows="3" placeholder="جمع‌بندی کوتاه امشب (در دفترچه یادداشت هم ذخیره می‌شود)...">${escapeHtml(reviewData.note || '')}</textarea>
-                    <button type="button" class="tltb-btn is-primary" style="width:100%;" data-save-review="1">🌙 ثبت بازبینی در یادداشت‌ها</button>
-                    ${dayBlocks.some(b => !b.done) ? `<button type="button" class="tltb-btn" style="width:100%;" data-carry-tomorrow="1">انتقال کارهای ناتمام به فردا ➔</button>` : ''}
+                    <button type="button" class="tltb-btn is-primary" style="width:100%;" data-save-review="1">ثبت بازبینی در یادداشت‌ها</button>
+                    ${dayBlocks.some(b => !b.done) ? `<button type="button" class="tltb-btn is-ghost" style="width:100%;" data-carry-tomorrow="1">انتقال کارهای ناتمام به فردا</button>` : ''}
                 </div>
             `;
         } else {
             tabContent = `
-                <div style="display:flex; flex-direction:column; gap:10px;">
+                <div class="tltb-panel-card">
+                    <span class="tltb-section-kicker" style="margin:0;">پشتیبان‌گیری</span>
                     <div style="display:flex; flex-wrap:wrap; gap:8px;">
                         <button type="button" class="tltb-btn is-sm" data-export-json="1">⬇️ دانلود پشتیبان</button>
                         <label class="tltb-btn is-sm" style="cursor:pointer;">
                             ⬆️ بازیابی فایل
                             <input type="file" id="tltb-import-file" accept=".json" style="display:none;" />
                         </label>
-                        ${localStorage.getItem(BACKUP_KEY) ? `<button type="button" class="tltb-btn is-sm" data-restore-autobackup="1">↩️ بکاپ خودکار</button>` : ''}
+                        ${localStorage.getItem(BACKUP_KEY) ? `<button type="button" class="tltb-btn is-sm is-ghost" data-restore-autobackup="1">↩️ بکاپ خودکار</button>` : ''}
                     </div>
-                    <div style="border-top:1px solid var(--m-border); padding-top:10px;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
-                            <span class="tltb-label" style="margin:0;">سطل بازیابی (${uiState.store.trash.length})</span>
-                            ${uiState.store.trash.length ? `<button type="button" class="tltb-btn is-sm is-danger" data-empty-trash="1">خالی کردن</button>` : ''}
-                        </div>
-                        ${uiState.store.trash.length
-                            ? `<div style="display:flex; flex-direction:column; gap:6px;">
-                                ${uiState.store.trash.slice(0, 15).map(t => `
-                                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border-radius:10px; background:var(--m-inset); border:1px solid var(--m-border); font-size:12px;">
-                                        <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-                                            ${escapeHtml(t.title)}
-                                            <span style="font-size:10.5px; color:var(--m-muted);">(${getPersianDateInfo(t.date).shortDate})</span>
-                                        </span>
-                                        <button type="button" class="tltb-btn is-sm is-active" data-restore-trash="${t.id}">بازگردانی</button>
-                                    </div>
-                                `).join('')}
-                               </div>`
-                            : `<div style="font-size:12px; color:var(--m-muted); text-align:center; padding:12px;">سطل بازیابی خالی است.</div>`
-                        }
+                </div>
+                <div class="tltb-panel-card">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span class="tltb-section-kicker" style="margin:0;">سطل بازیابی (${uiState.store.trash.length})</span>
+                        ${uiState.store.trash.length ? `<button type="button" class="tltb-btn is-sm is-danger" data-empty-trash="1">خالی کردن</button>` : ''}
                     </div>
+                    ${uiState.store.trash.length
+                        ? `<div style="display:flex; flex-direction:column; gap:6px;">
+                            ${uiState.store.trash.slice(0, 15).map(t => `
+                                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border-radius:10px; background:var(--m-surface); border:1px solid var(--m-border); font-size:12px;">
+                                    <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                                        ${escapeHtml(t.title)}
+                                        <span style="font-size:10.5px; color:var(--m-muted);">(${getPersianDateInfo(t.date).shortDate})</span>
+                                    </span>
+                                    <button type="button" class="tltb-btn is-sm is-active" data-restore-trash="${t.id}">بازگردانی</button>
+                                </div>
+                            `).join('')}
+                           </div>`
+                        : `<div style="font-size:12px; color:var(--m-muted); text-align:center; padding:10px;">سطل بازیابی خالی است.</div>`
+                    }
                 </div>
             `;
         }
@@ -2650,15 +2979,17 @@
                     <div class="tltb-sheet-handle"></div>
                     <div class="tltb-sheet-head">
                         <strong style="font-size:15px;">ابزارها و نماها</strong>
-                        <button type="button" class="tltb-icon-circle" style="width:34px; height:34px;" data-close-tools="1" aria-label="بستن">×</button>
+                        <button type="button" class="tltb-icon-circle" data-close-tools="1" aria-label="بستن">×</button>
                     </div>
                     <div class="tltb-sheet-body">
-                        <div class="tltb-view-switch-row">
-                            <button type="button" class="tltb-btn is-sm ${uiState.viewMode === 'day' && uiState.daySubView === 'list' ? 'is-active' : ''}" data-set-view="day:list">لیست روز</button>
-                            <button type="button" class="tltb-btn is-sm ${uiState.viewMode === 'day' && uiState.daySubView === 'timeline' ? 'is-active' : ''}" data-set-view="day:timeline">محور ساعتی</button>
-                            <button type="button" class="tltb-btn is-sm ${uiState.viewMode === 'week' ? 'is-active' : ''}" data-set-view="week:list" style="grid-column:span 2;">نمای کلی هفته (شنبه تا جمعه)</button>
+                        <!-- سوییچ نمای روز/محور/هفته به‌صورت Segmented Control -->
+                        <div class="tltb-seg-control">
+                            <button type="button" class="tltb-seg-item ${uiState.viewMode === 'day' && uiState.daySubView === 'list' ? 'active' : ''}" data-set-view="day:list">لیست روز</button>
+                            <button type="button" class="tltb-seg-item ${uiState.viewMode === 'day' && uiState.daySubView === 'timeline' ? 'active' : ''}" data-set-view="day:timeline">محور ساعتی</button>
+                            <button type="button" class="tltb-seg-item ${uiState.viewMode === 'week' ? 'active' : ''}" data-set-view="week:list">نمای هفته</button>
                         </div>
 
+                        <!-- تب‌های ابزار با اسکرول افقی نرم -->
                         <div class="tltb-tools-nav">
                             ${TOOLS_TABS.map(t => `
                                 <button type="button" class="tltb-tool-tab ${uiState.activeTool === t.id ? 'active' : ''}" data-pick-tool="${t.id}">
@@ -2675,7 +3006,7 @@
         `;
     }
 
-    /* ==================== Bottom Sheet افزودن و ویرایش (رنگ بلافاصله زیر عنوان) ==================== */
+    /* ==================== Bottom Sheet افزودن و ویرایش (رنگ زیر عنوان + چیدمان منظم) ==================== */
 
     function getFormStartEndMinutes() {
         const f = uiState.form;
@@ -2760,7 +3091,7 @@
         if (!uiState.form.hasTime) return '';
         const { start, end } = getFormStartEndMinutes();
         if (end <= start) {
-            return `<div style="background:var(--m-danger-soft); border:1px solid var(--m-danger); color:var(--m-danger); border-radius:10px; padding:8px 10px; font-size:12px;">ساعت پایان باید بعد از ساعت شروع باشد.</div>`;
+            return `<div class="tltb-perm-pill is-err">ساعت پایان باید بعد از ساعت شروع باشد.</div>`;
         }
         const overlap = findOverlap(uiState.selectedDate, start, end, uiState.editingBlockId);
         if (!overlap) return '';
@@ -2790,7 +3121,7 @@
                       class="tltb-color-dot is-custom ${safeColor === hex ? 'active' : ''}"
                       style="background:${hex};"
                       data-pick-color="${hex}"
-                      title="رنگ سفارشی ذخیره شده (${hex})"
+                      title="رنگ سفارشی (${hex})"
                       aria-label="رنگ سفارشی ${hex}"></button>
               `).join('')
             : '';
@@ -2801,7 +3132,7 @@
                     <div class="tltb-sheet-handle"></div>
                     <div class="tltb-sheet-head">
                         <strong style="font-size:15px;">${isEdit ? 'ویرایش تایم‌بلاک' : 'تایم‌بلاک جدید'}</strong>
-                        <button type="button" class="tltb-icon-circle" style="width:34px; height:34px;" data-close-sheet="1" aria-label="بستن">×</button>
+                        <button type="button" class="tltb-icon-circle" data-close-sheet="1" aria-label="بستن">×</button>
                     </div>
 
                     <div class="tltb-sheet-body">
@@ -2811,10 +3142,10 @@
                             <input type="text" id="tltb-form-title" class="tltb-input" placeholder="مثلاً: تست‌زنی حسابان ۲" value="${escapeHtml(f.title)}" />
                         </div>
 
-                        <!-- ۲. رنگ بلوک بلافاصله زیر عنوان (پالت آماده + رنگ‌های سفارشی اخیر + انتخابگر دلخواه) -->
-                        <div class="tltb-color-box">
+                        <!-- ۲. رنگ بلوک بلافاصله زیر عنوان -->
+                        <div class="tltb-panel-card">
                             <div style="display:flex; align-items:center; justify-content:space-between;">
-                                <span class="tltb-label" style="margin:0;">رنگ بلوک</span>
+                                <span class="tltb-section-kicker" style="margin:0;">رنگ بلوک</span>
                                 <span id="tltb-form-color-hex" class="tltb-num" style="font-size:11px; color:var(--m-muted);">${escapeHtml(safeColor)}</span>
                             </div>
                             <div class="tltb-color-row">
@@ -2826,34 +3157,33 @@
                                         aria-label="رنگ ${hex}"></button>
                                 `).join('')}
                                 ${customColorDots}
-                                <label class="tltb-color-custom" title="انتخاب و ذخیره رنگ دلخواه">
+                                <label class="tltb-color-custom" title="رنگ دلخواه">
                                     <input type="color" id="tltb-form-color-input" class="tltb-color-native" value="${escapeHtml(safeColor)}" />
                                     <span style="font-size:11px; font-weight:700; color:var(--m-text);">دلخواه</span>
                                 </label>
                             </div>
                         </div>
 
-                        <!-- ۳. وضعیت‌ها (ساعت / سنگ بزرگ / انجام شد) -->
-                        <div style="display:flex; flex-wrap:wrap; gap:12px; padding:10px 12px; border-radius:11px; background:var(--m-inset); border:1px solid var(--m-border);">
-                            <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:700; cursor:pointer;">
-                                <input type="checkbox" id="tltb-form-hastime" ${f.hasTime ? 'checked' : ''} />
-                                <span>ساعت مشخص</span>
-                            </label>
-                            <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:700; color:var(--m-accent); cursor:pointer;">
-                                <input type="checkbox" id="tltb-form-domino" ${f.domino ? 'checked' : ''} />
-                                <span>⭐ سنگ بزرگ</span>
-                            </label>
-                            ${isEdit ? `
+                        <!-- ۳. چرخ ساعت و وضعیت‌ها -->
+                        <div class="tltb-panel-card">
+                            <div style="display:flex; flex-wrap:wrap; gap:12px;">
                                 <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:700; cursor:pointer;">
-                                    <input type="checkbox" id="tltb-form-done" ${f.done ? 'checked' : ''} />
-                                    <span>انجام شد ✓</span>
+                                    <input type="checkbox" id="tltb-form-hastime" ${f.hasTime ? 'checked' : ''} />
+                                    <span>ساعت مشخص</span>
                                 </label>
-                            ` : ''}
-                        </div>
+                                <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:700; color:var(--m-accent); cursor:pointer;">
+                                    <input type="checkbox" id="tltb-form-domino" ${f.domino ? 'checked' : ''} />
+                                    <span>⭐ سنگ بزرگ</span>
+                                </label>
+                                ${isEdit ? `
+                                    <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:700; cursor:pointer;">
+                                        <input type="checkbox" id="tltb-form-done" ${f.done ? 'checked' : ''} />
+                                        <span>انجام شد ✓</span>
+                                    </label>
+                                ` : ''}
+                            </div>
 
-                        <!-- ۴. چرخ انتخاب ساعت ۲۴ ساعته -->
-                        ${f.hasTime ? `
-                            <div class="tltb-time-panel">
+                            ${f.hasTime ? `
                                 <div class="tltb-time-summary">
                                     <span id="tltb-live-range" class="tltb-time-range-big">${pad2(f.startH)}:${pad2(f.startM)} – ${pad2(f.endH)}:${pad2(f.endM)}</span>
                                     <span id="tltb-live-dur" style="font-size:11.5px; color:var(--m-muted); font-weight:700;">${durText}</span>
@@ -2882,19 +3212,19 @@
 
                                 <div class="tltb-chips-row">
                                     <span style="font-size:11px; color:var(--m-muted);">شروع:</span>
-                                    ${QUICK_START_PRESETS.map(p => `<button type="button" class="tltb-btn is-sm tltb-num" data-quick-start="${p.h}:${p.m}">${p.label}</button>`).join('')}
+                                    ${QUICK_START_PRESETS.map(p => `<button type="button" class="tltb-btn is-sm is-ghost tltb-num" data-quick-start="${p.h}:${p.m}">${p.label}</button>`).join('')}
                                 </div>
 
                                 <div class="tltb-chips-row">
                                     <span style="font-size:11px; color:var(--m-muted);">مدت:</span>
-                                    ${[30, 45, 60, 75, 90].map(dur => `<button type="button" class="tltb-btn is-sm tltb-num" data-quick-dur="${dur}">${dur}د</button>`).join('')}
+                                    ${[30, 45, 60, 75, 90].map(dur => `<button type="button" class="tltb-btn is-sm is-ghost tltb-num" data-quick-dur="${dur}">${dur}د</button>`).join('')}
                                 </div>
-                            </div>
-                        ` : ''}
+                            ` : ''}
+                        </div>
 
                         <div id="tltb-live-overlap">${renderOverlapBannerHtml()}</div>
 
-                        <!-- ۵. دسته -->
+                        <!-- ۴. دسته -->
                         <div>
                             <label class="tltb-label">دسته</label>
                             <div class="tltb-cat-pills">
@@ -2905,20 +3235,20 @@
                             </div>
                         </div>
 
-                        <!-- ۶. یادداشت -->
+                        <!-- ۵. یادداشت -->
                         <div>
                             <label class="tltb-label" for="tltb-form-note">نوت (اختیاری)</label>
                             <textarea id="tltb-form-note" class="tltb-textarea" rows="2" placeholder="جزئیات، صفحات یا یادآوری...">${escapeHtml(f.note)}</textarea>
                         </div>
 
-                        <!-- ۷. اکشن‌های سریع ویرایش -->
+                        <!-- ۶. اکشن‌های ثانویه در حالت ویرایش -->
                         ${isEdit ? `
                             <div style="border-top:1px solid var(--m-border); padding-top:10px;">
                                 <div class="tltb-chips-row">
-                                    <button type="button" class="tltb-btn is-sm" data-sheet-move="-1" ${editIdx <= 0 ? 'disabled' : ''}>↑ بالا</button>
-                                    <button type="button" class="tltb-btn is-sm" data-sheet-move="1" ${editIdx === -1 || editIdx >= dayBlocks.length - 1 ? 'disabled' : ''}>↓ پایین</button>
-                                    ${f.hasTime ? `<button type="button" class="tltb-btn is-sm tltb-num" data-sheet-nudge="-15">-15د</button>` : ''}
-                                    ${f.hasTime ? `<button type="button" class="tltb-btn is-sm tltb-num" data-sheet-nudge="15">+15د</button>` : ''}
+                                    <button type="button" class="tltb-btn is-sm is-ghost" data-sheet-move="-1" ${editIdx <= 0 ? 'disabled' : ''}>↑ بالا</button>
+                                    <button type="button" class="tltb-btn is-sm is-ghost" data-sheet-move="1" ${editIdx === -1 || editIdx >= dayBlocks.length - 1 ? 'disabled' : ''}>↓ پایین</button>
+                                    ${f.hasTime ? `<button type="button" class="tltb-btn is-sm is-ghost tltb-num" data-sheet-nudge="-15">-15د</button>` : ''}
+                                    ${f.hasTime ? `<button type="button" class="tltb-btn is-sm is-ghost tltb-num" data-sheet-nudge="15">+15د</button>` : ''}
                                     <button type="button" class="tltb-btn is-sm is-active" data-send-single-timer="${uiState.editingBlockId}">⏱️ ارسال به تایمر</button>
                                 </div>
                             </div>
@@ -2930,7 +3260,7 @@
                             <button type="button" class="tltb-add-cta" style="flex:1;" data-submit-form="1" ${uiState.submitting ? 'disabled' : ''}>
                                 ✓ ${isEdit ? 'ذخیره تغییرات' : 'افزودن به برنامه'}
                             </button>
-                            ${isEdit ? `<button type="button" class="tltb-btn is-danger" data-del-block="${uiState.editingBlockId}">🗑️ حذف</button>` : ''}
+                            ${isEdit ? `<button type="button" class="tltb-btn is-danger" data-del-block="${uiState.editingBlockId}">حذف</button>` : ''}
                         </div>
                     </div>
                 </div>
@@ -2988,7 +3318,7 @@
         });
     }
 
-    /* ==================== رندر کل صفحه + حفظ موقعیت اسکرول ==================== */
+    /* ==================== رندر کل صفحه + حفظ دقیق اسکرول ==================== */
 
     function renderOverlay() {
         let overlay = document.getElementById('tltb-overlay');
@@ -3067,7 +3397,7 @@
         overlay.querySelectorAll('[data-open-tools]').forEach(btn => {
             btn.addEventListener('click', e => {
                 e.preventDefault();
-                uiState.activeTool = btn.getAttribute('data-open-tools') || 'paste';
+                uiState.activeTool = btn.getAttribute('data-open-tools') || 'notif';
                 uiState.sheetOpen = false;
                 uiState.toolsOpen = true;
                 renderOverlay();
@@ -3167,7 +3497,7 @@
                 });
             });
 
-            // یادآوری نوتیفیکیشن
+            // تب یادآوری
             overlay.querySelector('[data-toggle-notif]')?.addEventListener('click', async e => {
                 e.preventDefault();
                 const nextEnable = e.currentTarget.getAttribute('data-toggle-notif') === '1';
@@ -3179,18 +3509,22 @@
                     e.preventDefault();
                     const mins = Number(btn.getAttribute('data-notif-lead'));
                     saveNotifPrefs({ ...uiState.notifPrefs, leadMinutes: mins });
-                    showToast(`یادآوری روی ${mins} دقیقه قبل تنظیم شد`);
+                    showToast(`زمان یادآوری روی ${mins} دقیقه قبل تنظیم شد`);
                     renderOverlay();
                 });
             });
             overlay.querySelector('[data-test-notif]')?.addEventListener('click', async e => {
                 e.preventDefault();
-                const ok = await dispatchBrowserNotification(
-                    'یادآوری آزمایشی tilo',
-                    'اعلان‌های تایم‌بلاک روی این دستگاه فعال و آماده هستند.',
-                    'tilo-test-notif'
-                );
-                showToast(ok ? 'اعلان آزمایشی ارسال شد 🔔' : 'ارسال اعلان آزمایشی انجام نشد');
+                await sendRealTestNotification();
+                renderOverlay();
+            });
+            overlay.querySelector('[data-refresh-notif]')?.addEventListener('click', e => {
+                e.preventDefault();
+                uiState.store = loadStore();
+                uiState.notifPrefs = loadNotifPrefs();
+                checkUpcomingNotifications();
+                renderOverlay();
+                showToast('وضعیت یادآوری بروزرسانی شد ✓');
             });
 
             // پیست متن
@@ -3264,7 +3598,7 @@
                 showToast(`${newBlocks.length} پارت ذخیره شد ✓`);
             });
 
-            // تأخیر / جلو انداختن گروهی
+            // تأخیر / جلو انداختن
             overlay.querySelectorAll('[data-exec-delay]').forEach(btn => {
                 btn.addEventListener('click', e => {
                     e.preventDefault();
@@ -3434,7 +3768,6 @@
                 });
             });
 
-            // Color Picker سفارشی: روی input پیش‌نمایش زنده، روی change ذخیره در دایره‌های رنگ اخیر
             const colorInp = overlay.querySelector('#tltb-form-color-input');
             const colorHex = overlay.querySelector('#tltb-form-color-hex');
             if (colorInp) {
@@ -3591,7 +3924,7 @@
                 });
 
                 if (uiState.form.domino && uiState.form.done && !wasDoneBefore) {
-                    showToast('⭐ سنگ بزرگ امروز تیک خورد — عالی پیش رفتی ✓');
+                    showToast('⭐ سنگ بزرگ امروز تمام شد ✓');
                 }
 
                 uiState.sheetOpen = false;
@@ -3634,7 +3967,7 @@
         else openPlanner();
     }
 
-    function openTools(tabId = 'paste') {
+    function openTools(tabId = 'notif') {
         if (!uiState.isOpen) openPlanner();
         uiState.activeTool = tabId;
         uiState.sheetOpen = false;
@@ -3707,18 +4040,19 @@
         if (uiState.isOpen && !uiState.sheetOpen) renderOverlay();
     });
 
-    // به‌روزرسانی هر دقیقه برای نوار «الان / بعدی» و خط «الان» به وقت تهران
+    // به‌روزرسانی خودکار هر دقیقه (نوار الان/بعدی، خط الان و داشبورد یادآوری)
     setInterval(() => {
-        if (uiState.isOpen && !uiState.sheetOpen && !uiState.toolsOpen && uiState.viewMode === 'day' && uiState.selectedDate === getTehranTodayISO()) {
+        if (!uiState.isOpen || uiState.sheetOpen) return;
+        const onToday = uiState.viewMode === 'day' && uiState.selectedDate === getTehranTodayISO();
+        const onNotifTab = uiState.toolsOpen && uiState.activeTool === 'notif';
+        if (onToday || onNotifTab) {
             renderOverlay();
         }
     }, 60000);
 
-    // بررسی غیرتهاجمی یادآوری بلوک بعدی هر ۳۰ ثانیه (وقتی یادآوری فعال باشد)
+    // بررسی یادآوری قبل از شروع و لحظه شروع هر ۳۰ ثانیه
     setInterval(() => {
-        if (uiState.notifPrefs.enabled) {
-            checkUpcomingNotifications();
-        }
+        if (uiState.notifPrefs.enabled) checkUpcomingNotifications();
     }, 30000);
 
     document.addEventListener('keydown', e => {
