@@ -1,6 +1,6 @@
 /**
- * tilo-guide.js (v1)
- * ماژول مستقل راهنمای شروع سریع، تور ۳ مرحله‌ای، تولتیپ یک‌باره و دکمه «؟» برای وب‌اپ فارسی tilo
+ * tilo-guide.js (v2)
+ * ماژول مستقل راهنمای شروع سریع، تور ۳ مرحله‌ای، سوالات پرتکرار و ادغام در «بخش‌های بیشتر» برای وب‌اپ فارسی tilo
  * کلید ذخیره‌سازی اختصاصی: tilo_guide_v1 (بدون خواندن یا تغییر کلیدهای دیگر tilo)
  */
 (function () {
@@ -11,15 +11,16 @@
 
     const STORAGE_KEY = 'tilo_guide_v1';
     const SCHEMA_VERSION = 1;
+    const MORE_BTN_ID = 'tgd-more-item';
 
     const ICONS = {
-        help: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M9.4 9.3a2.7 2.7 0 0 1 5.1 1c0 1.8-2.5 2.4-2.5 4"/><circle cx="12" cy="17.5" r="0.9" fill="currentColor" stroke="none"/></svg>',
-        close: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>',
-        part: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 4.5-9 4.5-9-4.5L12 3z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5L12 21l9-4.5"/></svg>',
-        timer: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5M9.5 2.5h5M12 2.5v3.5"/></svg>',
-        map: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M8 2.5v4M16 2.5v4M3 9.5h18"/><path d="M8 14h3M13.5 14H16M8 17h8"/></svg>',
-        reset: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
-        chevDown: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>'
+        help: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.4 9.3a2.7 2.7 0 0 1 5.1 1c0 1.8-2.5 2.4-2.5 4"/><circle cx="12" cy="17.5" r="0.9" fill="currentColor" stroke="none"/></svg>',
+        close: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>',
+        part: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 4.5-9 4.5-9-4.5L12 3z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5L12 21l9-4.5"/></svg>',
+        timer: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5M9.5 2.5h5M12 2.5v3.5"/></svg>',
+        map: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M8 2.5v4M16 2.5v4M3 9.5h18"/><path d="M8 14h3M13.5 14H16M8 17h8"/></svg>',
+        reset: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+        chevDown: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
     };
 
     const TOUR_STEPS = [
@@ -43,12 +44,13 @@
             id: 'map',
             icon: ICONS.map,
             tag: 'قدم ۳ از ۳',
-            title: 'نقشه ابزارهای دیگر',
-            desc: 'برای اینکه صفحه شلوغ نشود، هر ابزار جای مشخص خودش را دارد:',
+            title: 'نقشه ابزارها و راهنما',
+            desc: 'برای اینکه صفحه اصلی خلوت بماند، بقیه ابزارها این‌جا قرار دارند:',
             bullets: [
-                { label: 'برنامه (نوار پایین)', text: 'چینش ساعتی روز و هفته (تایم‌بلاک).' },
-                { label: 'عادت‌ها و روزانه', text: 'داخل تب «برنامه»، دکمه گوشه سمت راست.' },
-                { label: 'یادداشت سریع', text: 'آیکن شناور سبز دفترچه در گوشه سمت چپ.' }
+                { label: 'برنامه / تایم‌بلاک زندگی', text: 'چینش ساعتی روز و هفته (نوار پایین یا منوی بیشتر).' },
+                { label: 'عادت‌ها و روزانه', text: 'داخل بخش «برنامه»، دکمه گوشه سمت راست پایین.' },
+                { label: 'یادداشت سریع', text: 'آیکن سبز دفترچه در گوشه سمت چپ صفحه.' },
+                { label: 'این راهنما (برای همیشه)', text: 'تب «بیشتر» ← «راهنمای Tilo و سوالات پرتکرار».' }
             ]
         }
     ];
@@ -56,7 +58,7 @@
     const CHEAT_SHEET = [
         { title: 'پارت', desc: 'واحد کار یا مطالعه که برای امروز ثبت می‌کنی.' },
         { title: 'تایمر', desc: 'زمان واقعی تمرکز و ثبت خودکار دقیقه مطالعه.' },
-        { title: 'برنامه', desc: 'چینش ساعتی روز و هفته (تایم‌بلاک).' },
+        { title: 'برنامه (تایم‌بلاک)', desc: 'چینش ساعتی روز و هفته.' },
         { title: 'عادت / روزانه / کارها', desc: 'تکرارهای روزانه و لیست فرعی، جدا از ساعت‌بندی.' }
     ];
 
@@ -66,12 +68,16 @@
             a: 'ثبت‌نام لازم نیست؛ اطلاعات فقط روی مرورگر همین گوشی یا سیستم ذخیره می‌شود. اگر حافظه مرورگر را پاک کنی یا با دستگاه دیگری وارد شوی، داده‌های قبلی منتقل نمی‌شوند.'
         },
         {
+            q: 'هر وقت خواستم دوباره راهنما را ببینم از کجا بازش کنم؟',
+            a: 'همه کاربران (چه تازه‌وارد و چه قدیمی) می‌توانند از نوار پایین روی «بیشتر» بزنند و گزینه «راهنمای Tilo و سوالات پرتکرار» را باز کنند.'
+        },
+        {
             q: 'فرق «شروع تمرکز» با دکمه‌های ۲۵ و ۵۰ دقیقه چیست؟',
             a: 'هر دو یک تایمر را اجرا می‌کنند. دکمه‌های ۲۵ و ۵۰ دقیقه فقط میانبر سریع برای شروع با زمان آماده هستند.'
         },
         {
             q: 'عادت‌ها و کارهای روزانه کجا هستند؟',
-            a: 'وارد تب «برنامه» در نوار پایین شو؛ دکمه «عادت‌ها» گوشه سمت راست پایین همان بخش قرار دارد و داده‌اش از برنامه ساعتی جداست.'
+            a: 'وارد بخش «برنامه» (تایم‌بلاک زندگی) شو؛ دکمه «عادت‌ها» گوشه سمت راست پایین همان بخش قرار دارد و داده‌اش از برنامه ساعتی جداست.'
         },
         {
             q: 'دکمه سبز شناور سمت چپ چیست؟',
@@ -89,7 +95,7 @@
         return {
             version: SCHEMA_VERSION,
             seenOnboarding: false,
-            seenTooltips: { notes: false, habits: false, martell: false },
+            seenTooltips: { notes: false, habits: false, martell: false, more: false },
             seenTooltipsAt: null,
             dismissedEmptyHint: false,
             updatedAt: Date.now()
@@ -109,7 +115,8 @@
             seenTooltips: {
                 notes: Boolean(tt.notes),
                 habits: Boolean(tt.habits),
-                martell: Boolean(tt.martell)
+                martell: Boolean(tt.martell),
+                more: Boolean(tt.more)
             },
             seenTooltipsAt: typeof parsed.seenTooltipsAt === 'string' ? parsed.seenTooltipsAt : null,
             dismissedEmptyHint: Boolean(parsed.dismissedEmptyHint),
@@ -130,7 +137,7 @@
         return clean;
     }
 
-    /* ==================== وضعیت و تشخیص امن پنل‌های باز ==================== */
+    /* ==================== وضعیت و ابزارهای تشخیص امن DOM ==================== */
 
     const state = {
         store: loadStore(),
@@ -155,6 +162,23 @@
             .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
     }
 
+    function normFa(str) {
+        return String(str ?? '')
+            .replace(/[\u200c\u200d\u200e\u200f\u0640]/g, '')
+            .replace(/ي/g, 'ی')
+            .replace(/ك/g, 'ک')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function isElVisible(el) {
+        if (!el || !el.isConnected) return false;
+        const st = window.getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+    }
+
     function isCalendarOpen() {
         return document.body.classList.contains('tltb-planner-open') ||
             Boolean(document.querySelector('#tltb-overlay.open'));
@@ -170,16 +194,100 @@
         return Boolean(n && (n.classList.contains('tn2-on') || n.classList.contains('tn2-open') || n.classList.contains('open')));
     }
 
-    function isOtherOverlayOpen() {
-        return isCalendarOpen() || isHabitsOpen() || isNotesOpen();
+    function findMoreMenuContext() {
+        try {
+            const knownKeywords = ['دفترچه مشکلات', 'درصدگیر', 'تنظیمات و پشتیبان', 'تنظیمات', 'پشتیبان', 'تایم بلاک', 'تایمبلاک', 'نمای ساعتی'];
+
+            // ۱) مسیر دقیق و بومی tilo: .tilo-more-sheet
+            let sheet = document.querySelector('.tilo-more-sheet');
+            if (sheet && (!isElVisible(sheet) || sheet.closest('#tgd-overlay'))) sheet = null;
+
+            // ۲) مسیر پشتیبان بر اساس عنوان «بخش‌های بیشتر»
+            if (!sheet) {
+                const headings = document.querySelectorAll('h1, h2, h3, h4, strong, p, div, span');
+                for (const h of headings) {
+                    if (h.closest('#tgd-overlay, #tgd-tooltip, #tgd-empty-hint')) continue;
+                    if (h.children.length > 1) continue;
+                    const t = normFa(h.textContent);
+                    if (t !== 'بخشهای بیشتر' && t !== 'بخش های بیشتر') continue;
+                    if (!isElVisible(h)) continue;
+
+                    let cur = h.parentElement;
+                    for (let depth = 0; depth < 6 && cur && cur !== document.body; depth++) {
+                        const btns = Array.from(cur.querySelectorAll('button, a, [role="button"]')).filter(b => {
+                            if (b.id === MORE_BTN_ID || !isElVisible(b)) return false;
+                            const bt = normFa(b.textContent);
+                            return knownKeywords.some(kw => bt.includes(normFa(kw)));
+                        });
+                        if (btns.length >= 2) {
+                            sheet = cur;
+                            break;
+                        }
+                        cur = cur.parentElement;
+                    }
+                    if (sheet) break;
+                }
+            }
+
+            if (!sheet) return null;
+
+            // پیدا کردن دکمه‌های منو داخل شیت
+            let menuBtns = Array.from(sheet.querySelectorAll('.tilo-more-item')).filter(b => b.id !== MORE_BTN_ID && isElVisible(b));
+            if (!menuBtns.length) {
+                menuBtns = Array.from(sheet.querySelectorAll('button, a, [role="button"]')).filter(b => {
+                    if (b.id === MORE_BTN_ID || !isElVisible(b)) return false;
+                    const bt = normFa(b.textContent);
+                    return knownKeywords.some(kw => bt.includes(normFa(kw)));
+                });
+            }
+            if (!menuBtns.length) return null;
+
+            const sampleBtn = menuBtns[menuBtns.length - 1];
+            let listContainer = sampleBtn.parentElement;
+            let insertWrapper = false;
+            let wrapperClass = '';
+
+            // اگر هر دکمه داخل یک wrapper تک‌فرزند قرار دارد
+            if (listContainer && menuBtns.length >= 2 && !listContainer.contains(menuBtns[0])) {
+                const parent = listContainer.parentElement;
+                if (parent && parent.contains(menuBtns[0])) {
+                    insertWrapper = true;
+                    wrapperClass = listContainer.className || '';
+                    listContainer = parent;
+                }
+            }
+
+            // دکمه بستن (×) در هدر شیت
+            let closeBtn = null;
+            const nonItemBtns = Array.from(sheet.querySelectorAll('button')).filter(b => {
+                if (b.id === MORE_BTN_ID || b.classList.contains('tilo-more-item') || menuBtns.includes(b)) return false;
+                return isElVisible(b);
+            });
+            for (const b of nonItemBtns) {
+                const bt = (b.textContent || '').trim();
+                const al = normFa(b.getAttribute('aria-label') || '');
+                if (bt === '×' || bt === '✕' || bt === 'x' || al.includes('بستن') || al.includes('close')) {
+                    closeBtn = b;
+                    break;
+                }
+            }
+            if (!closeBtn && nonItemBtns.length) {
+                closeBtn = nonItemBtns[0];
+            }
+
+            const backdrop = sheet.closest('.tilo-more-backdrop') || (sheet.parentElement !== document.body ? sheet.parentElement : null);
+            return { sheet, listContainer, sampleBtn, insertWrapper, wrapperClass, closeBtn, backdrop };
+        } catch (_) {
+            return null;
+        }
     }
 
-    function isElVisible(el) {
-        if (!el || !el.isConnected) return false;
-        const st = window.getComputedStyle(el);
-        if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return false;
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0;
+    function isMoreMenuOpen() {
+        return Boolean(findMoreMenuContext());
+    }
+
+    function isOtherOverlayOpen() {
+        return isCalendarOpen() || isHabitsOpen() || isNotesOpen() || isMoreMenuOpen();
     }
 
     function lockBodyScroll() {
@@ -205,19 +313,44 @@
         if (mainEl) mainEl.scrollTop = scrollLock.mainTop;
     }
 
+    function closeMoreMenu(ctx) {
+        try {
+            if (ctx && ctx.closeBtn && isElVisible(ctx.closeBtn)) {
+                ctx.closeBtn.click();
+                return true;
+            }
+            if (ctx && ctx.backdrop && isElVisible(ctx.backdrop)) {
+                ctx.backdrop.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+                return true;
+            }
+        } catch (_) {}
+        return false;
+    }
+
     function softClickByText(selectors, keywords) {
         try {
             const list = document.querySelectorAll(selectors);
             for (const el of list) {
-                if (el.closest('#tgd-overlay, #tgd-fab, #tgd-empty-hint')) continue;
-                const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-                if (txt && keywords.some(kw => txt.includes(kw)) && isElVisible(el)) {
+                if (el.closest('#tgd-overlay, #tgd-empty-hint, .tilo-more-sheet')) continue;
+                const txt = normFa(el.textContent);
+                if (txt && keywords.some(kw => txt.includes(normFa(kw))) && isElVisible(el)) {
                     el.click();
                     return true;
                 }
             }
         } catch (_) {}
         return false;
+    }
+
+    function findMoreNavButton() {
+        try {
+            const btns = document.querySelectorAll('nav.soft-card button, nav button');
+            for (const b of btns) {
+                if (b.closest('#tgd-overlay')) continue;
+                if (normFa(b.textContent).includes('بیشتر') && isElVisible(b)) return b;
+            }
+        } catch (_) {}
+        return null;
     }
 
     function navigateSoft(target) {
@@ -239,44 +372,61 @@
                         window.tiloMartellPlanner.open();
                     }
                 }
+            } else if (target === 'habits') {
+                if (window.tiloHabits && typeof window.tiloHabits.open === 'function') {
+                    window.tiloHabits.open('dailies');
+                }
             }
         }, 180);
     }
 
-    /* ==================== استایل‌های CSS (هماهنگ با تم روز/شب tilo) ==================== */
+    /* ==================== استایل‌های CSS (هماهنگ با تم روز/شب tilo و منوی بیشتر) ==================== */
 
     function injectStyles() {
         if (document.getElementById('tgd-css')) return;
         const style = document.createElement('style');
         style.id = 'tgd-css';
         style.textContent = `
-            html body > #tgd-fab {
-                position: fixed !important; right: 14px;
-                bottom: calc(var(--t-nav-height, 4.75rem) + 14px + env(safe-area-inset-bottom, 0px));
-                z-index: 99978 !important; height: 38px; padding: 0 11px; border-radius: 999px;
-                border: 1px solid var(--t-border, #304137); background: var(--t-card, #1b2520);
-                color: var(--t-accent, #a1cfb6); font-family: Vazirmatn, Tahoma, system-ui, sans-serif;
-                font-size: 12px; font-weight: 700; display: inline-flex !important;
-                align-items: center; justify-content: center; gap: 5px; cursor: pointer; direction: rtl;
-                box-shadow: var(--t-shadow, 0 2px 8px rgba(0,0,0,.22)); touch-action: manipulation;
-                transition: transform 150ms cubic-bezier(0.2,0,0,1), opacity 160ms ease;
-            }
-            html body > #tgd-fab:active { transform: scale(0.96); }
-            body.tilo-theme-day #tgd-fab { background: var(--t-card, #fffefb); color: var(--t-accent, #35634e); border-color: var(--t-border, #d4ddd5); }
-            @media (min-width: 768px) { html body > #tgd-fab { right: 22px; bottom: 22px; } }
+            /* جلوگیری از باقی‌ماندن دکمه شناور قدیمی روی صفحه اصلی */
+            #tgd-fab { display: none !important; pointer-events: none !important; }
 
-            /* مخفی‌سازی در هنگام باز بودن پنل‌های دیگر (سازگار حتی بدون :has) */
-            #tgd-fab.is-hidden-other, #tgd-empty-hint.is-hidden-other,
-            body.tltb-planner-open #tgd-fab, body.thb-open #tgd-fab, body.tgd-open #tgd-fab,
-            body.tltb-planner-open #tgd-empty-hint, body.thb-open #tgd-empty-hint, body.tgd-open #tgd-empty-hint,
-            body:has(#tn2-root.tn2-on) #tgd-fab, body:has(#tn2-root.tn2-open) #tgd-fab,
-            body:has(#tn2-root.tn2-on) #tgd-empty-hint {
+            /* آیتم تزریق‌شده داخل «بخش‌های بیشتر» (کاملاً هم‌شکل با .tilo-more-item) */
+            #${MORE_BTN_ID}:not(.tilo-more-item) {
+                width: 100%;
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                padding: 11px 12px;
+                border-radius: var(--t-control-radius, 11px);
+                background: var(--t-inset, #15201b);
+                border: 1px solid var(--t-border, #304137);
+                color: var(--t-text, #e9efeb);
+                font-family: inherit;
+                font-size: 13px;
+                font-weight: 700;
+                cursor: pointer;
+                text-align: right;
+            }
+            #${MORE_BTN_ID} {
+                transition: transform 120ms cubic-bezier(0.2,0,0,1), border-color 140ms ease, background-color 140ms ease;
+            }
+            #${MORE_BTN_ID}:active { transform: scale(0.985); }
+            #${MORE_BTN_ID} svg { flex-shrink: 0; }
+            #${MORE_BTN_ID} span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+            /* مخفی‌سازی نوار خالی در هنگام باز بودن پنل‌های دیگر */
+            #tgd-empty-hint.is-hidden-other,
+            body.tltb-planner-open #tgd-empty-hint,
+            body.thb-open #tgd-empty-hint,
+            body.tgd-open #tgd-empty-hint,
+            body:has(#tn2-root.tn2-on) #tgd-empty-hint,
+            body:has(.tilo-more-sheet) #tgd-empty-hint {
                 display: none !important; pointer-events: none !important;
             }
 
             html body > #tgd-empty-hint {
                 position: fixed !important; left: 50%; transform: translateX(-50%);
-                bottom: calc(var(--t-nav-height, 4.75rem) + 62px + env(safe-area-inset-bottom, 0px));
+                bottom: calc(var(--t-nav-height, 4.75rem) + 14px + env(safe-area-inset-bottom, 0px));
                 z-index: 99976 !important; width: min(92vw, 430px); padding: 9px 11px; border-radius: 12px;
                 background: var(--t-card, #1b2520); border: 1px solid var(--t-border, #304137);
                 box-shadow: 0 6px 18px rgba(0,0,0,.24); color: var(--t-text, #e9efeb);
@@ -292,7 +442,7 @@
 
             html body > #tgd-tooltip {
                 --g-tip-bg: var(--t-accent-solid, #35634e); --g-tip-fg: var(--t-on-accent, #ffffff);
-                position: fixed !important; z-index: 2147483020 !important; max-width: 225px;
+                position: fixed !important; z-index: 2147483020 !important; max-width: 235px;
                 padding: 7px 11px; border-radius: 10px; background: var(--g-tip-bg); color: var(--g-tip-fg);
                 font-family: Vazirmatn, Tahoma, system-ui, sans-serif; font-size: 11.5px; font-weight: 700;
                 line-height: 1.45; direction: rtl; box-shadow: 0 6px 20px rgba(0,0,0,.28);
@@ -302,8 +452,8 @@
             }
             html body > #tgd-tooltip.is-show { opacity: 1; transform: translateY(0); pointer-events: auto; }
             #tgd-tooltip .tgd-tip-arrow { position: absolute; width: 9px; height: 9px; background: var(--g-tip-bg); transform: rotate(45deg); bottom: -4px; }
-            #tgd-tooltip.is-left .tgd-tip-arrow { left: 16px; }
-            #tgd-tooltip.is-right .tgd-tip-arrow { right: 16px; }
+            #tgd-tooltip.is-left .tgd-tip-arrow { left: 18px; }
+            #tgd-tooltip.is-right .tgd-tip-arrow { right: 18px; }
             #tgd-tooltip .tgd-tip-x { opacity: .82; font-size: 14px; line-height: 1; flex-shrink: 0; }
 
             html body > #tgd-overlay {
@@ -375,6 +525,7 @@
             .tgd-cheat-row strong { color: var(--g-accent); font-weight: 800; }
 
             .tgd-quick-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+            .tgd-quick-links.cols4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             .tgd-ql-btn { min-height: 36px; border-radius: 9px; border: 1px solid var(--g-border); background: var(--g-inset); color: var(--g-text); font-size: 11.5px; font-weight: 700; cursor: pointer; padding: 4px 6px; }
             .tgd-ql-btn:active { transform: scale(0.96); }
 
@@ -393,11 +544,71 @@
             .tgd-btn.ghost { background: transparent; border-color: transparent; color: var(--g-muted); padding: 0 10px; }
 
             @media (prefers-reduced-motion: reduce) {
-                #tgd-overlay, #tgd-overlay *, #tgd-tooltip, #tgd-fab, #tgd-empty-hint { animation: none !important; transition-duration: 0.01ms !important; }
+                #tgd-overlay, #tgd-overlay *, #tgd-tooltip, #tgd-empty-hint, #${MORE_BTN_ID} { animation: none !important; transition-duration: 0.01ms !important; }
             }
-            @media print { #tgd-overlay, #tgd-fab, #tgd-tooltip, #tgd-empty-hint { display: none !important; } }
+            @media print { #tgd-overlay, #tgd-tooltip, #tgd-empty-hint, #${MORE_BTN_ID} { display: none !important; } }
         `;
         document.head.appendChild(style);
+    }
+
+    /* ==================== تزریق دکمه راهنما داخل «بخش‌های بیشتر» ==================== */
+
+    function injectIntoMoreMenu() {
+        const ctx = findMoreMenuContext();
+        if (!ctx || !ctx.listContainer || !ctx.sampleBtn) return false;
+
+        // اگر کاربر خودش «بخش‌های بیشتر» را باز کرد، تولتیپ یک‌باره روی تب «بیشتر» را ببند و ثبت کن
+        if (state.activeTooltipKey === 'more') hideTooltip(true);
+        else if (!state.store.seenTooltips.more) markTooltipSeen('more');
+
+        const existing = document.getElementById(MORE_BTN_ID);
+        if (existing && ctx.listContainer.contains(existing)) return true;
+        if (existing) existing.remove();
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = MORE_BTN_ID;
+        btn.setAttribute('data-tgd-more', '1');
+        // کپی کلاس‌های بومی آیتم‌های «بخش‌های بیشتر» (بدون حالت is-active)
+        const cleanCls = (ctx.sampleBtn.className || '')
+            .split(/\s+/)
+            .filter(c => c && c !== 'is-active' && c !== 'active')
+            .join(' ');
+        if (cleanCls) btn.className = cleanCls;
+        btn.innerHTML = `${ICONS.help}<span>راهنمای Tilo و سوالات پرتکرار</span>`;
+
+        // اگر دکمه نمونه استایل غیرمعمول یا آیکن با ابعاد خاص دارد، به‌صورت امن هماهنگ شود
+        const sampleSvg = ctx.sampleBtn.querySelector('svg');
+        const ourSvg = btn.querySelector('svg');
+        if (sampleSvg && ourSvg) {
+            const sr = sampleSvg.getBoundingClientRect();
+            if (sr.width >= 14 && sr.width <= 26) {
+                ourSvg.setAttribute('width', String(Math.round(sr.width)));
+                ourSvg.setAttribute('height', String(Math.round(sr.height)));
+            }
+        }
+
+        btn.addEventListener('click', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            const liveCtx = findMoreMenuContext();
+            const closedHost = closeMoreMenu(liveCtx);
+            if (closedHost) {
+                setTimeout(() => open('start'), 45);
+            } else {
+                open('start');
+            }
+        });
+
+        if (ctx.insertWrapper) {
+            const wrap = document.createElement('div');
+            if (ctx.wrapperClass) wrap.className = ctx.wrapperClass;
+            wrap.appendChild(btn);
+            ctx.listContainer.appendChild(wrap);
+        } else {
+            ctx.listContainer.appendChild(btn);
+        }
+        return true;
     }
 
     /* ==================== رندر Onboarding و پنل راهنما ==================== */
@@ -447,13 +658,15 @@
 
     function renderHelpView(ov) {
         const isStart = state.helpTab === 'start';
+        const hasHabits = Boolean(window.tiloHabits && typeof window.tiloHabits.open === 'function');
         const bodyHtml = isStart
-            ? `${TOUR_STEPS.map((s, i) => `<div class="tgd-mini-step"><span class="tgd-num">${toFaDigits(i + 1)}</span><div><strong>${s.title}</strong><span>${s.bullets ? 'برنامه ساعتی در تب «برنامه» · عادت‌ها گوشه راست داخل برنامه · یادداشت سریع روی آیکن سبز سمت چپ.' : s.desc}</span></div></div>`).join('')}
+            ? `${TOUR_STEPS.map((s, i) => `<div class="tgd-mini-step"><span class="tgd-num">${toFaDigits(i + 1)}</span><div><strong>${s.title}</strong><span>${s.bullets ? 'برنامه ساعتی در «برنامه» · عادت‌ها گوشه راست داخل برنامه · یادداشت سریع آیکن سبز سمت چپ · این راهنما داخل «بخش‌های بیشتر».' : s.desc}</span></div></div>`).join('')}
                <div class="tgd-cheat-box" aria-label="تفاوت بخش‌ها">${CHEAT_SHEET.map(c => `<div class="tgd-cheat-row"><strong>${c.title}</strong> = ${c.desc}</div>`).join('')}</div>
-               <div class="tgd-quick-links">
+               <div class="tgd-quick-links ${hasHabits ? 'cols4' : ''}">
                    <button type="button" class="tgd-ql-btn" data-tgd="nav-parts">رفتن به پارت‌ها</button>
                    <button type="button" class="tgd-ql-btn" data-tgd="nav-timer">باز کردن تایمر</button>
                    <button type="button" class="tgd-ql-btn" data-tgd="nav-schedule">رفتن به برنامه</button>
+                   ${hasHabits ? `<button type="button" class="tgd-ql-btn" data-tgd="nav-habits">رفتن به عادت‌ها</button>` : ''}
                </div>`
             : `<div class="tgd-cheat-box" aria-label="تفاوت بخش‌ها">${CHEAT_SHEET.map(c => `<div class="tgd-cheat-row"><strong>${c.title}</strong> = ${c.desc}</div>`).join('')}</div>
                <div style="display:flex;flex-direction:column;gap:8px;">${FAQ_ITEMS.map((item, idx) => `<div class="tgd-faq-item ${idx === 0 ? 'open' : ''}"><button type="button" class="tgd-faq-q" data-tgd="toggle-faq"><span>${item.q}</span>${ICONS.chevDown}</button><div class="tgd-faq-a">${item.a}</div></div>`).join('')}</div>`;
@@ -517,6 +730,7 @@
         } else if (act === 'nav-parts') navigateSoft('parts');
         else if (act === 'nav-timer') navigateSoft('timer');
         else if (act === 'nav-schedule') navigateSoft('schedule');
+        else if (act === 'nav-habits') navigateSoft('habits');
     }
 
     function showOverlay(mode) {
@@ -554,7 +768,7 @@
         }
         try { document.body.classList.remove('tgd-open'); } catch (_) {}
         unlockBodyScroll();
-        syncFabVisibility();
+        syncEmptyHintVisibility();
     }
 
     function reset() {
@@ -562,75 +776,6 @@
         hideTooltip(false);
         updateEmptyHint();
         startTour();
-    }
-
-    /* ==================== دکمه دائمی «؟» ==================== */
-
-    function syncFabVisibility() {
-        const fab = document.getElementById('tgd-fab');
-        const hide = Boolean(state.mode) || isOtherOverlayOpen();
-        if (fab) fab.classList.toggle('is-hidden-other', hide);
-        const eh = document.getElementById('tgd-empty-hint');
-        if (eh && hide) eh.classList.add('is-hidden-other');
-        else if (eh) eh.classList.remove('is-hidden-other');
-    }
-
-    function positionGuideFab() {
-        syncFabVisibility();
-        const fab = document.getElementById('tgd-fab');
-        if (!fab) return;
-        const winH = window.innerHeight || 700;
-        const winW = window.innerWidth || 390;
-        const navEl = document.querySelector('nav.soft-card');
-        const martellEl = document.getElementById('tilo-martell-launcher') || document.getElementById('tltb-floating-launcher');
-        const notesEl = document.getElementById('tn2-fab');
-
-        let bottomPx = winW >= 768 ? 22 : 90;
-        if (navEl && winW < 768) {
-            const nr = navEl.getBoundingClientRect();
-            if (nr.height > 0) bottomPx = Math.max(76, Math.round(winH - nr.top) + 12);
-        }
-
-        let rightPx = winW >= 768 ? 22 : 14;
-        if (martellEl && isElVisible(martellEl)) {
-            const mr = martellEl.getBoundingClientRect();
-            if (mr.left > winW / 2) {
-                bottomPx = Math.max(bottomPx, Math.round(winH - mr.top) + 10);
-                rightPx = Math.max(14, Math.round(winW - mr.right));
-            }
-        }
-        if (notesEl && isElVisible(notesEl)) {
-            const nrr = notesEl.getBoundingClientRect();
-            if (nrr.left > winW / 2) {
-                const nTop = Math.round(winH - nrr.top) + 10;
-                if (bottomPx < nTop && bottomPx + 38 > (winH - nrr.bottom)) bottomPx = Math.max(bottomPx, nTop);
-            }
-        }
-
-        fab.style.right = `${rightPx}px`;
-        fab.style.left = 'auto';
-        fab.style.bottom = `calc(${bottomPx}px + env(safe-area-inset-bottom, 0px))`;
-    }
-
-    function mountFab() {
-        if (!document.body) return;
-        injectStyles();
-        let fab = document.getElementById('tgd-fab');
-        if (!fab) {
-            fab = document.createElement('button');
-            fab.type = 'button';
-            fab.id = 'tgd-fab';
-            fab.setAttribute('aria-label', 'راهنمای tilo');
-            fab.title = 'راهنما و شروع سریع';
-            fab.innerHTML = `${ICONS.help}<span>راهنما</span>`;
-            fab.addEventListener('click', e => {
-                e.preventDefault();
-                e.stopPropagation();
-                open('start');
-            });
-            document.body.appendChild(fab);
-        }
-        positionGuideFab();
     }
 
     /* ==================== Tooltip یک‌باره برای آیکن‌های مبهم ==================== */
@@ -693,9 +838,15 @@
             return;
         }
         if (!state.store.seenOnboarding || isOtherOverlayOpen()) return;
+
         const notesBtn = document.getElementById('tn2-fab') || document.querySelector('.tn2-fab');
         if (notesBtn && !state.store.seenTooltips.notes && isElVisible(notesBtn)) {
             showTooltipFor(notesBtn, 'notes', 'یادداشت سریع');
+            return;
+        }
+        const moreNavBtn = findMoreNavButton();
+        if (moreNavBtn && !state.store.seenTooltips.more && isElVisible(moreNavBtn)) {
+            showTooltipFor(moreNavBtn, 'more', 'راهنما و سوالات پرتکرار اینجاست');
             return;
         }
         const martellBtn = document.getElementById('tilo-martell-launcher') || document.getElementById('tltb-floating-launcher');
@@ -709,7 +860,14 @@
         state.tooltipQueueTimer = setTimeout(maybeShowContextualTooltip, delayMs);
     }
 
-    /* ==================== Empty-state helper (محافظه‌کارانه و بدون داده نمونه جعلی) ==================== */
+    /* ==================== Empty-state helper (محافظه‌کارانه و بدون داده نمونه) ==================== */
+
+    function syncEmptyHintVisibility() {
+        const eh = document.getElementById('tgd-empty-hint');
+        if (!eh) return;
+        const hide = Boolean(state.mode) || isOtherOverlayOpen();
+        eh.classList.toggle('is-hidden-other', hide);
+    }
 
     function isDashboardClearlyEmpty() {
         try {
@@ -728,6 +886,7 @@
 
     function updateEmptyHint() {
         if (!document.body) return;
+        syncEmptyHintVisibility();
         const shouldShow = state.store.seenOnboarding && !state.store.dismissedEmptyHint && isDashboardClearlyEmpty();
         let bar = document.getElementById('tgd-empty-hint');
         if (!shouldShow) {
@@ -767,13 +926,13 @@
         syncQueued = true;
         requestAnimationFrame(() => {
             syncQueued = false;
-            positionGuideFab();
+            injectIntoMoreMenu();
             updateEmptyHint();
 
             if (state.activeTooltipKey === 'habits' && (!isCalendarOpen() || isHabitsOpen())) {
                 hideTooltip(false);
-            } else if ((state.activeTooltipKey === 'notes' || state.activeTooltipKey === 'martell') && isOtherOverlayOpen()) {
-                hideTooltip(false);
+            } else if ((state.activeTooltipKey === 'notes' || state.activeTooltipKey === 'martell' || state.activeTooltipKey === 'more') && isOtherOverlayOpen()) {
+                hideTooltip(state.activeTooltipKey === 'more' && isMoreMenuOpen());
             }
 
             if (isCalendarOpen() && !isHabitsOpen() && !state.store.seenTooltips.habits && !state.activeTooltipKey) {
@@ -784,7 +943,9 @@
 
     function boot() {
         injectStyles();
-        mountFab();
+        const oldFab = document.getElementById('tgd-fab');
+        if (oldFab) oldFab.remove();
+        injectIntoMoreMenu();
         updateEmptyHint();
 
         if (!state.store.seenOnboarding) {
@@ -799,8 +960,9 @@
             for (const m of muts) {
                 const t = m.target;
                 if (!t) continue;
-                if (t.id === 'tgd-overlay' || t.id === 'tgd-tooltip' || t.id === 'tgd-empty-hint' || t.id === 'tgd-fab') continue;
+                if (t.id === 'tgd-overlay' || t.id === 'tgd-tooltip' || t.id === 'tgd-empty-hint' || t.id === MORE_BTN_ID) continue;
                 if (t.closest && (t.closest('#tgd-overlay') || t.closest('#tgd-tooltip') || t.closest('#tgd-empty-hint'))) continue;
+                if (m.addedNodes && m.addedNodes.length === 1 && m.addedNodes[0].id === MORE_BTN_ID) continue;
                 scheduleSync();
                 break;
             }
@@ -809,7 +971,6 @@
             obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
         }
 
-        window.addEventListener('resize', positionGuideFab);
         document.addEventListener('keydown', e => {
             if (e.key === 'Escape' && state.mode) {
                 e.preventDefault();
