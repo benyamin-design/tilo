@@ -1,5 +1,5 @@
 /**
- * tilo-guide.js (v2 — Role-Based Onboarding + Real Spotlight Tour)
+ * tilo-guide.js (v3 — Fixed Skip/Next + Role-Based Onboarding + Real Spotlight Tour)
  * ماژول مستقل راهنمای نقش‌محور، تور spotlight روی بخش‌های واقعی صفحه، FAQ و دکمه «؟» برای tilo
  * کلید اختصاصی localStorage: tilo_guide_v1 (بدون دستکاری سایر کلیدها و فایل‌های tilo)
  */
@@ -147,7 +147,9 @@
     function normalizeRole(r) { return VALID_ROLES.includes(r) ? r : null; }
     function normalizeStore(raw) {
         let parsed = raw;
-        if (typeof raw === 'string') { try { parsed = JSON.parse(raw); } catch (_) { parsed = null; } }
+        if (typeof raw === 'string') {
+            try { parsed = JSON.parse(raw); } catch (_) { parsed = null; }
+        }
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return createDefaultStore();
         const tt = parsed.seenTooltips && typeof parsed.seenTooltips === 'object' && !Array.isArray(parsed.seenTooltips)
             ? Object.assign({}, parsed.seenTooltips) : {};
@@ -181,6 +183,7 @@
         tourIndex: 0,
         activeTarget: null,
         spotFirstPaint: true,
+        lastRingRect: null,
         helpTab: 'start',
         activeTooltipKey: null,
         tooltipTimer: null,
@@ -193,11 +196,25 @@
 
     function toFaDigits(v) { return String(v ?? '').replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]); }
     function normFa(str) {
-        return String(str ?? '').replace(/[\u200c\u200d\u200e\u200f\u0640]/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim();
+        return String(str ?? '')
+            .replace(/[\u200c\u200d\u200e\u200f\u0640]/g, '')
+            .replace(/ي/g, 'ی')
+            .replace(/ك/g, 'ک')
+            .replace(/\s+/g, ' ')
+            .trim();
     }
     function prefersReducedMotion() {
         try { return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
         catch (_) { return false; }
+    }
+    function getViewport() {
+        const vv = window.visualViewport;
+        return {
+            w: Math.round((vv && vv.width) || window.innerWidth || 390),
+            h: Math.round((vv && vv.height) || window.innerHeight || 700),
+            offsetTop: Math.round((vv && vv.offsetTop) || 0),
+            offsetLeft: Math.round((vv && vv.offsetLeft) || 0)
+        };
     }
     function getActiveRoleId() { return normalizeRole(state.draftRole) || normalizeRole(state.store.role) || 'student'; }
     function getRoleData(roleId) { return ROLE_DATA[normalizeRole(roleId) || 'student'] || ROLE_DATA.student; }
@@ -275,7 +292,11 @@
             let insertWrapper = false, wrapperClass = '';
             if (listContainer && menuBtns.length >= 2 && !listContainer.contains(menuBtns[0])) {
                 const parent = listContainer.parentElement;
-                if (parent && parent.contains(menuBtns[0])) { insertWrapper = true; wrapperClass = listContainer.className || ''; listContainer = parent; }
+                if (parent && parent.contains(menuBtns[0])) {
+                    insertWrapper = true;
+                    wrapperClass = listContainer.className || '';
+                    listContainer = parent;
+                }
             }
 
             let closeBtn = null;
@@ -392,13 +413,24 @@
         scrollLock.mainTop = mainEl ? mainEl.scrollTop : 0;
         const bs = document.body.style;
         scrollLock.prev = { position: bs.position, top: bs.top, left: bs.left, right: bs.right, width: bs.width, overflow: bs.overflow };
-        bs.position = 'fixed'; bs.top = `-${scrollLock.y}px`; bs.left = '0'; bs.right = '0'; bs.width = '100%'; bs.overflow = 'hidden';
+        bs.position = 'fixed';
+        bs.top = `-${scrollLock.y}px`;
+        bs.left = '0';
+        bs.right = '0';
+        bs.width = '100%';
+        bs.overflow = 'hidden';
     }
     function unlockBodyScroll() {
         if (!scrollLock.lockedByUs) return;
         scrollLock.lockedByUs = false;
-        const bs = document.body.style, p = scrollLock.prev || {};
-        bs.position = p.position || ''; bs.top = p.top || ''; bs.left = p.left || ''; bs.right = p.right || ''; bs.width = p.width || ''; bs.overflow = p.overflow || '';
+        const bs = document.body.style;
+        const p = scrollLock.prev || {};
+        bs.position = p.position || '';
+        bs.top = p.top || '';
+        bs.left = p.left || '';
+        bs.right = p.right || '';
+        bs.width = p.width || '';
+        bs.overflow = p.overflow || '';
         try { window.scrollTo({ top: scrollLock.y, left: 0, behavior: 'instant' }); } catch (_) { window.scrollTo(0, scrollLock.y); }
         const mainEl = document.querySelector('main');
         if (mainEl) mainEl.scrollTop = scrollLock.mainTop;
@@ -508,30 +540,30 @@
             }
 
             html body > #tgd-spot-root {
-                position: fixed !important; inset: 0 !important; z-index: 2147483085 !important;
-                display: none !important; overflow: hidden; pointer-events: none;
+                position: fixed !important; inset: 0 !important; z-index: 2147483095 !important;
+                display: none !important; pointer-events: none !important; isolation: isolate;
             }
-            html body > #tgd-spot-root.is-mounted { display: block !important; }
+            html body > #tgd-spot-root.is-mounted { display: block !important; pointer-events: auto !important; }
             #tgd-spot-root *, #tgd-spot-root *::before, #tgd-spot-root *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-            #tgd-spot-root button { font-family: inherit; }
+            #tgd-spot-root button { font-family: inherit; pointer-events: auto !important; position: relative; z-index: 2; }
 
             .tgd-spot-backdrop { position: fixed; inset: 0; z-index: 1; pointer-events: auto; background: transparent; transition: background-color 220ms ease; }
             #tgd-spot-root.is-fallback .tgd-spot-backdrop { background: var(--g-scrim); }
 
             .tgd-spot-ring {
-                position: fixed; z-index: 2; border-radius: 14px; pointer-events: none; opacity: 0;
+                position: fixed; z-index: 2; border-radius: 14px; pointer-events: none !important; opacity: 0;
                 box-shadow: 0 0 0 9999px var(--g-scrim), 0 0 0 2px var(--g-accent);
-                transition: top 260ms var(--g-ease), left 260ms var(--g-ease), width 260ms var(--g-ease), height 260ms var(--g-ease), border-radius 220ms ease, opacity 190ms ease;
+                transition: top 240ms var(--g-ease), left 240ms var(--g-ease), width 240ms var(--g-ease), height 240ms var(--g-ease), border-radius 220ms ease, opacity 190ms ease;
             }
             #tgd-spot-root.is-targeted .tgd-spot-ring { opacity: 1; }
 
             .tgd-spot-card {
-                position: fixed; z-index: 3; width: min(calc(100vw - 24px), 390px); max-height: min(62dvh, 420px);
+                position: fixed; z-index: 10 !important; width: min(calc(100vw - 24px), 390px); max-height: min(65dvh, 420px);
                 background: var(--g-card); color: var(--g-text); border: 1px solid var(--g-border); border-radius: 16px;
                 padding: 14px 15px 13px; box-shadow: 0 12px 32px rgba(0,0,0,.36);
-                display: flex; flex-direction: column; gap: 10px; overflow-y: auto; pointer-events: auto;
+                display: flex; flex-direction: column; gap: 10px; overflow-y: auto; pointer-events: auto !important;
                 opacity: 0; transform: translateY(8px);
-                transition: top 240ms var(--g-ease), left 240ms var(--g-ease), opacity 200ms ease, transform 220ms var(--g-ease);
+                transition: top 220ms var(--g-ease), left 220ms var(--g-ease), opacity 180ms ease, transform 200ms var(--g-ease);
             }
             #tgd-spot-root.is-visible .tgd-spot-card { opacity: 1; transform: translateY(0); }
             #tgd-spot-root.is-fallback .tgd-spot-card { top: 50% !important; left: 50% !important; transform: translate(-50%, -46%); }
@@ -550,19 +582,19 @@
             html body > #tgd-overlay {
                 position: fixed !important; inset: 0 !important; z-index: 2147483090 !important;
                 background: var(--g-scrim); display: none !important; align-items: flex-end; justify-content: center;
-                opacity: 0; transition: opacity 190ms ease;
+                opacity: 0; pointer-events: none !important; transition: opacity 180ms ease;
             }
             @media (min-width: 600px) { html body > #tgd-overlay { align-items: center; padding: 20px; } }
             html body > #tgd-overlay.is-mounted { display: flex !important; }
-            html body > #tgd-overlay.is-visible { opacity: 1; }
+            html body > #tgd-overlay.is-mounted.is-visible { opacity: 1; pointer-events: auto !important; }
             #tgd-overlay *, #tgd-overlay *::before, #tgd-overlay *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-            #tgd-overlay button { font-family: inherit; }
+            #tgd-overlay button { font-family: inherit; pointer-events: auto !important; position: relative; z-index: 2; }
 
             .tgd-dialog {
                 width: 100%; max-width: 460px; max-height: 92dvh; background: var(--g-card); color: var(--g-text);
                 border: 1px solid var(--g-border); border-radius: 20px 20px 0 0; display: flex; flex-direction: column;
-                overflow: hidden; transform: translateY(18px) scale(.985); transition: transform 240ms var(--g-ease);
-                box-shadow: 0 12px 32px rgba(0,0,0,.34);
+                overflow: hidden; transform: translateY(18px) scale(.985); transition: transform 220ms var(--g-ease);
+                box-shadow: 0 12px 32px rgba(0,0,0,.34); pointer-events: auto;
             }
             @media (min-width: 600px) { .tgd-dialog { border-radius: 18px; } }
             #tgd-overlay.is-visible .tgd-dialog { transform: translateY(0) scale(1); }
@@ -570,7 +602,7 @@
             .tgd-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 13px 16px 10px; border-bottom: 1px solid var(--g-border); flex-shrink: 0; }
             .tgd-head-title { margin: 0; font-size: 15.5px; font-weight: 800; color: var(--g-text); }
             .tgd-head-sub { margin: 2px 0 0; font-size: 11.5px; color: var(--g-muted); }
-            .tgd-icon-btn { width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--g-border); background: var(--g-inset); color: var(--g-text); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
+            .tgd-icon-btn { width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--g-border); background: var(--g-inset); color: var(--g-text); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; touch-action: manipulation; }
             .tgd-icon-btn:active { transform: scale(.95); }
 
             .tgd-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 15px 16px; display: flex; flex-direction: column; gap: 12px; }
@@ -672,7 +704,14 @@
         ov = document.createElement('section');
         ov.id = 'tgd-overlay';
         ov.setAttribute('aria-label', 'راهنمای tilo');
-        ov.addEventListener('click', handleOverlayClick);
+        ov.addEventListener('click', function (e) {
+            if (e.target === ov) {
+                if (state.view === 'role' || state.view === 'summary') {
+                    saveStore(Object.assign({}, state.store, { seenOnboarding: true }));
+                }
+                close(true);
+            }
+        });
         document.body.appendChild(ov);
         return ov;
     }
@@ -683,10 +722,26 @@
         root = document.createElement('section');
         root.id = 'tgd-spot-root';
         root.setAttribute('aria-label', 'تور راهنمای تعاملی');
-        root.innerHTML = '<div class="tgd-spot-backdrop" data-tgd="spot-backdrop"></div><div class="tgd-spot-ring" id="tgd-spot-ring" aria-hidden="true"></div><div class="tgd-spot-card" id="tgd-spot-card" role="dialog" aria-modal="true" aria-label="قدم راهنما"></div>';
-        root.addEventListener('click', handleSpotClick);
+        root.innerHTML = '<div class="tgd-spot-backdrop"></div><div class="tgd-spot-ring" id="tgd-spot-ring" aria-hidden="true"></div><div class="tgd-spot-card" id="tgd-spot-card" role="dialog" aria-modal="true" aria-label="قدم راهنما"></div>';
         document.body.appendChild(root);
         return root;
+    }
+
+    function bindBtn(el, handler) {
+        if (!el) return;
+        el.onclick = function (e) {
+            if (e) { e.preventDefault(); e.stopPropagation(); }
+            handler();
+        };
+    }
+
+    function skipAll() {
+        saveStore(Object.assign({}, state.store, {
+            seenOnboarding: true,
+            role: normalizeRole(state.draftRole) || state.store.role,
+            tourCompletedAt: state.store.tourCompletedAt || Date.now()
+        }));
+        close(true);
     }
 
     /* ==================== مرحله ۰: انتخاب نقش ==================== */
@@ -696,13 +751,13 @@
         ov.innerHTML = `<div class="tgd-dialog" role="dialog" aria-modal="true" aria-label="انتخاب نقش در Tilo">
             <div class="tgd-head">
                 <div><h2 class="tgd-head-title">به Tilo خوش آمدی</h2><p class="tgd-head-sub">برای چی از اپ استفاده می‌کنی؟ راهنما را بر اساس آن می‌چینیم</p></div>
-                <button type="button" class="tgd-icon-btn" data-tgd="skip-all" aria-label="بستن">${ICONS.close}</button>
+                <button type="button" class="tgd-icon-btn" id="tgd-role-close" aria-label="بستن">${ICONS.close}</button>
             </div>
             <div class="tgd-body">
                 <p class="tgd-role-intro">یکی از گزینه‌ها را انتخاب کن تا اصطلاح‌ها و قدم‌های راهنما دقیقاً به درد کارت بخورد:</p>
                 <div class="tgd-role-grid" id="tgd-role-grid" role="radiogroup" aria-label="انتخاب نقش">${ROLES.map(r => {
                     const active = selected === r.id;
-                    return `<button type="button" role="radio" aria-checked="${active}" class="tgd-role-card ${active ? 'is-selected' : ''}" data-tgd="pick-role" data-role="${r.id}">
+                    return `<button type="button" role="radio" aria-checked="${active}" class="tgd-role-card ${active ? 'is-selected' : ''}" data-role="${r.id}">
                         <span class="tgd-role-ic">${r.icon}</span>
                         <span class="tgd-role-txt"><strong>${r.title}</strong><span>${r.desc}</span></span>
                         <span class="tgd-role-radio">${active ? ICONS.checkSm : ''}</span>
@@ -711,10 +766,42 @@
                 <p class="tgd-role-err" id="tgd-role-err" aria-live="polite"></p>
             </div>
             <div class="tgd-foot">
-                <button type="button" class="tgd-btn ghost" data-tgd="skip-all">رد کردن</button>
-                <button type="button" class="tgd-btn primary" data-tgd="confirm-role">شروع راهنما</button>
+                <button type="button" class="tgd-btn ghost" id="tgd-role-skip">رد کردن</button>
+                <button type="button" class="tgd-btn primary" id="tgd-role-confirm">شروع راهنما</button>
             </div>
         </div>`;
+
+        bindBtn(ov.querySelector('#tgd-role-close'), skipAll);
+        bindBtn(ov.querySelector('#tgd-role-skip'), skipAll);
+        bindBtn(ov.querySelector('#tgd-role-confirm'), function () {
+            const chosen = normalizeRole(state.draftRole || state.store.role);
+            if (!chosen) {
+                const grid = ov.querySelector('#tgd-role-grid');
+                const err = ov.querySelector('#tgd-role-err');
+                if (err) err.textContent = 'لطفاً اول یکی از نقش‌ها را انتخاب کن.';
+                if (grid) { grid.classList.remove('tgd-shake'); void grid.offsetWidth; grid.classList.add('tgd-shake'); }
+                return;
+            }
+            saveStore(Object.assign({}, state.store, { role: chosen }));
+            openSpotlightTour();
+        });
+
+        ov.querySelectorAll('.tgd-role-card').forEach(function (cardBtn) {
+            bindBtn(cardBtn, function () {
+                const roleId = normalizeRole(cardBtn.getAttribute('data-role'));
+                if (!roleId) return;
+                state.draftRole = roleId;
+                ov.querySelectorAll('.tgd-role-card').forEach(function (c) {
+                    const isSel = c.getAttribute('data-role') === roleId;
+                    c.classList.toggle('is-selected', isSel);
+                    c.setAttribute('aria-checked', String(isSel));
+                    const rd = c.querySelector('.tgd-role-radio');
+                    if (rd) rd.innerHTML = isSel ? ICONS.checkSm : '';
+                });
+                const err = ov.querySelector('#tgd-role-err');
+                if (err) err.textContent = '';
+            });
+        });
     }
 
     /* ==================== مرحله ۱: تور Spotlight واقعی ==================== */
@@ -735,6 +822,7 @@
 
         const target = state.activeTarget;
         if (!target || !isElVisible(target)) {
+            state.lastRingRect = null;
             root.classList.remove('is-targeted');
             root.classList.add('is-fallback');
             card.style.top = '';
@@ -743,14 +831,23 @@
         }
 
         const wasFallback = root.classList.contains('is-fallback');
-        const winW = window.innerWidth || 390, winH = window.innerHeight || 700;
-        const tr = target.getBoundingClientRect(), pad = 6;
-        const rTop = Math.max(4, Math.round(tr.top - pad));
-        const rLeft = Math.max(4, Math.round(tr.left - pad));
-        const rRight = Math.min(winW - 4, Math.round(tr.right + pad));
-        const rBottom = Math.min(winH - 4, Math.round(tr.bottom + pad));
+        const vp = getViewport();
+        const tr = target.getBoundingClientRect();
+        const pad = 6;
+        const rTop = Math.max(4 + vp.offsetTop, Math.round(tr.top - pad));
+        const rLeft = Math.max(4 + vp.offsetLeft, Math.round(tr.left - pad));
+        const rRight = Math.min(vp.offsetLeft + vp.w - 4, Math.round(tr.right + pad));
+        const rBottom = Math.min(vp.offsetTop + vp.h - 4, Math.round(tr.bottom + pad));
         const rW = Math.max(24, rRight - rLeft);
         const rH = Math.max(24, rBottom - rTop);
+
+        if (!state.spotFirstPaint && !wasFallback && state.lastRingRect) {
+            const pr = state.lastRingRect;
+            if (Math.abs(pr.t - rTop) < 2 && Math.abs(pr.l - rLeft) < 2 && Math.abs(pr.w - rW) < 2 && Math.abs(pr.h - rH) < 2) {
+                return;
+            }
+        }
+        state.lastRingRect = { t: rTop, l: rLeft, w: rW, h: rH };
 
         if (state.spotFirstPaint || wasFallback) {
             ring.style.transition = 'none';
@@ -767,17 +864,19 @@
         root.classList.remove('is-fallback');
         root.classList.add('is-targeted');
 
-        const cardW = card.offsetWidth || Math.min(winW - 24, 390);
-        const cardH = card.offsetHeight || 220;
+        const cardW = card.offsetWidth || Math.min(vp.w - 24, 390);
+        const cardH = card.offsetHeight || 230;
         const gap = 14;
-        const spaceAbove = rTop - 12;
-        const spaceBelow = winH - rBottom - 12;
+        const minTop = vp.offsetTop + 12;
+        const maxTop = vp.offsetTop + vp.h - cardH - 16;
+        const spaceAbove = rTop - minTop;
+        const spaceBelow = (vp.offsetTop + vp.h - 16) - rBottom;
         let cTop = (spaceBelow >= cardH + gap || spaceBelow >= spaceAbove)
-            ? Math.min(winH - cardH - 12, rBottom + gap)
-            : Math.max(12, rTop - cardH - gap);
-        cTop = Math.max(12, Math.min(winH - cardH - 12, cTop));
+            ? Math.min(maxTop, rBottom + gap)
+            : Math.max(minTop, rTop - cardH - gap);
+        cTop = Math.max(minTop, Math.min(maxTop, cTop));
         let cLeft = Math.round(rLeft + rW / 2 - cardW / 2);
-        cLeft = Math.max(12, Math.min(winW - cardW - 12, cLeft));
+        cLeft = Math.max(vp.offsetLeft + 12, Math.min(vp.offsetLeft + vp.w - cardW - 12, cLeft));
         card.style.top = `${Math.round(cTop)}px`;
         card.style.left = `${Math.round(cLeft)}px`;
 
@@ -790,54 +889,98 @@
     }
 
     function renderSpotlightStep() {
+        if (!state.tourSteps || !state.tourSteps.length) {
+            showOverlayView('summary');
+            return;
+        }
+        if (state.tourIndex < 0) state.tourIndex = 0;
+        if (state.tourIndex >= state.tourSteps.length) {
+            showOverlayView('summary');
+            return;
+        }
+
         const root = ensureSpotRoot();
         const card = root.querySelector('#tgd-spot-card');
         if (!card) return;
 
         const key = state.tourSteps[state.tourIndex];
         const roleData = getRoleData(getActiveRoleId());
-        const copy = roleData.steps[key];
+        const copy = roleData.steps && roleData.steps[key];
+        if (!copy) {
+            if (state.tourIndex < state.tourSteps.length - 1) {
+                state.tourIndex++;
+                renderSpotlightStep();
+            } else {
+                showOverlayView('summary');
+            }
+            return;
+        }
+
         const total = state.tourSteps.length;
         const isLast = state.tourIndex === total - 1;
         const target = findTargetForStep(key);
         state.activeTarget = target;
+        state.lastRingRect = null;
 
         card.innerHTML = `<div class="tgd-sc-top">
                 <span class="tgd-sc-meta">${toFaDigits(state.tourIndex + 1)} از ${toFaDigits(total)} · ${roleData.shortLabel}</span>
-                <button type="button" class="tgd-icon-btn" style="width:30px;height:30px;" data-tgd="skip-all" aria-label="رد کردن تور">${ICONS.close}</button>
+                <button type="button" class="tgd-icon-btn" id="tgd-spot-x" style="width:30px;height:30px;" aria-label="رد کردن تور">${ICONS.close}</button>
             </div>
             <h3 class="tgd-sc-title">${copy.title}</h3>
             <p class="tgd-sc-what">${copy.what}</p>
             <p class="tgd-sc-when"><strong>کی استفاده کنی؟</strong> ${copy.when}</p>
             <div class="tgd-sc-dots" aria-hidden="true">${state.tourSteps.map((_, i) => `<span class="tgd-dot ${i === state.tourIndex ? 'active' : ''}"></span>`).join('')}</div>
             <div class="tgd-sc-foot">
-                <button type="button" class="tgd-btn sm ghost" data-tgd="skip-all">رد کردن</button>
+                <button type="button" class="tgd-btn sm ghost" id="tgd-spot-skip">رد کردن</button>
                 <div class="tgd-sc-foot-right">
-                    ${state.tourIndex > 0 ? '<button type="button" class="tgd-btn sm" data-tgd="spot-prev">قبلی</button>' : ''}
-                    <button type="button" class="tgd-btn sm primary" data-tgd="spot-next">${isLast ? 'جمع‌بندی' : 'بعدی'}</button>
+                    ${state.tourIndex > 0 ? '<button type="button" class="tgd-btn sm" id="tgd-spot-prev">قبلی</button>' : ''}
+                    <button type="button" class="tgd-btn sm primary" id="tgd-spot-next">${isLast ? 'جمع‌بندی' : 'بعدی'}</button>
                 </div>
             </div>`;
 
+        bindBtn(card.querySelector('#tgd-spot-x'), skipAll);
+        bindBtn(card.querySelector('#tgd-spot-skip'), skipAll);
+        bindBtn(card.querySelector('#tgd-spot-prev'), function () {
+            if (state.tourIndex > 0) {
+                state.tourIndex--;
+                renderSpotlightStep();
+            }
+        });
+        bindBtn(card.querySelector('#tgd-spot-next'), function () {
+            if (state.tourIndex < state.tourSteps.length - 1) {
+                state.tourIndex++;
+                renderSpotlightStep();
+            } else {
+                showOverlayView('summary');
+            }
+        });
+
         clearSpotTimers();
         if (target && isElVisible(target) && !isFixedOrInFixed(target)) {
-            const tr = target.getBoundingClientRect(), winH = window.innerHeight || 700;
-            if (tr.top < 60 || tr.bottom > winH - 96) {
+            const tr = target.getBoundingClientRect();
+            const vp = getViewport();
+            if (tr.top < 60 || tr.bottom > vp.h - 96) {
                 try { target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center', inline: 'nearest' }); } catch (_) {}
             }
         }
-        requestAnimationFrame(() => { positionSpotlightElements(); root.classList.add('is-visible'); });
-        state.spotTimers.push(setTimeout(positionSpotlightElements, 180));
-        state.spotTimers.push(setTimeout(positionSpotlightElements, 420));
+        positionSpotlightElements();
+        requestAnimationFrame(() => {
+            root.classList.add('is-visible');
+            positionSpotlightElements();
+        });
+        state.spotTimers.push(setTimeout(positionSpotlightElements, 220));
+        state.spotTimers.push(setTimeout(positionSpotlightElements, 460));
     }
 
     function openSpotlightTour() {
-        hideOverlayLayerOnly();
-        unlockBodyScroll(); // آزادسازی اسکرول تا scrollIntoView روی هدف‌ها درست کار کند
+        hideOverlayLayerOnly(true);
+        unlockBodyScroll();
         hideTooltip(false);
         clearTimeout(state.closeTimer);
         state.tourSteps = buildTourStepKeys();
         state.tourIndex = 0;
         state.spotFirstPaint = true;
+        state.lastRingRect = null;
         state.view = 'tour';
         const root = ensureSpotRoot();
         root.classList.remove('is-paused');
@@ -850,6 +993,7 @@
     function hideSpotlightLayerOnly() {
         clearSpotTimers();
         state.activeTarget = null;
+        state.lastRingRect = null;
         const root = document.getElementById('tgd-spot-root');
         if (root) root.classList.remove('is-visible', 'is-targeted', 'is-fallback', 'is-paused', 'is-mounted');
         try { document.body.classList.remove('tgd-spot-open'); } catch (_) {}
@@ -862,7 +1006,7 @@
         ov.innerHTML = `<div class="tgd-dialog" role="dialog" aria-modal="true" aria-label="جمع‌بندی و شروع">
             <div class="tgd-head">
                 <div><h2 class="tgd-head-title">همه‌چیز آماده است</h2><p class="tgd-head-sub">نقش انتخابی: ${roleData.shortLabel}</p></div>
-                <button type="button" class="tgd-icon-btn" data-tgd="skip-all" aria-label="بستن">${ICONS.close}</button>
+                <button type="button" class="tgd-icon-btn" id="tgd-sum-close" aria-label="بستن">${ICONS.close}</button>
             </div>
             <div class="tgd-body">
                 <div class="tgd-sum-hero"><span class="tgd-sum-ic">${ICONS.check}</span><h3 class="tgd-sum-title">مسیر شروع تو مشخص شد</h3></div>
@@ -870,10 +1014,19 @@
                 <div class="tgd-sum-next">قدم اول پیشنهادی: <strong>${roleData.startActionLabel}</strong></div>
             </div>
             <div class="tgd-foot">
-                <button type="button" class="tgd-btn ghost" data-tgd="open-role-picker">تغییر نقش</button>
-                <button type="button" class="tgd-btn primary" data-tgd="finish-and-start">شروع کن</button>
+                <button type="button" class="tgd-btn ghost" id="tgd-sum-role">تغییر نقش</button>
+                <button type="button" class="tgd-btn primary" id="tgd-sum-start">شروع کن</button>
             </div>
         </div>`;
+
+        bindBtn(ov.querySelector('#tgd-sum-close'), skipAll);
+        bindBtn(ov.querySelector('#tgd-sum-role'), function () {
+            state.draftRole = normalizeRole(state.store.role);
+            showOverlayView('role');
+        });
+        bindBtn(ov.querySelector('#tgd-sum-start'), function () {
+            finishOnboarding(true);
+        });
     }
 
     /* ==================== پنل راهنمای همیشگی (بازشده با «؟» یا «بخش‌های بیشتر») ==================== */
@@ -887,39 +1040,70 @@
         const allFaqs = [roleData.faqExtra, ...COMMON_FAQS];
 
         const bodyHtml = isStart
-            ? `<div class="tgd-role-pill-row"><span>نقش فعلی: <strong>${hasChosenRole ? roleObj.title : 'انتخاب نشده'}</strong></span><button type="button" class="tgd-mini-link" data-tgd="open-role-picker">تغییر نقش</button></div>
+            ? `<div class="tgd-role-pill-row"><span>نقش فعلی: <strong>${hasChosenRole ? roleObj.title : 'انتخاب نشده'}</strong></span><button type="button" class="tgd-mini-link" id="tgd-help-role">تغییر نقش</button></div>
                <div class="tgd-cheat-box" aria-label="تفاوت بخش‌ها">${roleData.cheatSheet.map(c => `<div class="tgd-cheat-row"><strong>${c.title}</strong> = ${c.desc}</div>`).join('')}</div>
                <div class="tgd-sum-box"><p>${roleData.summaryLines[0]}</p><p>${roleData.summaryLines[1]}</p></div>`
-            : `<div class="tgd-role-pill-row"><span>پاسخ‌ها برای نقش: <strong>${roleData.shortLabel}</strong></span><button type="button" class="tgd-mini-link" data-tgd="open-role-picker">تغییر نقش</button></div>
-               <div style="display:flex;flex-direction:column;gap:8px;">${allFaqs.map((item, i) => `<div class="tgd-faq-item ${i === 0 ? 'open' : ''}"><button type="button" class="tgd-faq-q" data-tgd="toggle-faq"><span>${item.q}</span>${ICONS.chevDown}</button><div class="tgd-faq-a">${item.a}</div></div>`).join('')}</div>`;
+            : `<div class="tgd-role-pill-row"><span>پاسخ‌ها برای نقش: <strong>${roleData.shortLabel}</strong></span><button type="button" class="tgd-mini-link" id="tgd-help-role">تغییر نقش</button></div>
+               <div style="display:flex;flex-direction:column;gap:8px;">${allFaqs.map((item, i) => `<div class="tgd-faq-item ${i === 0 ? 'open' : ''}"><button type="button" class="tgd-faq-q"><span>${item.q}</span>${ICONS.chevDown}</button><div class="tgd-faq-a">${item.a}</div></div>`).join('')}</div>`;
 
         ov.innerHTML = `<div class="tgd-dialog" role="dialog" aria-modal="true" aria-label="راهنمای Tilo">
             <div class="tgd-head">
                 <div><h2 class="tgd-head-title">راهنمای Tilo</h2><p class="tgd-head-sub">مرجع سریع و تور تعاملی</p></div>
-                <button type="button" class="tgd-icon-btn" data-tgd="close-help" aria-label="بستن">${ICONS.close}</button>
+                <button type="button" class="tgd-icon-btn" id="tgd-help-x" aria-label="بستن">${ICONS.close}</button>
             </div>
             <div class="tgd-tabs" role="tablist">
-                <button type="button" role="tab" class="tgd-tab ${isStart ? 'active' : ''}" data-tgd="help-tab" data-val="start" aria-selected="${isStart}">خلاصه و ابزارها</button>
-                <button type="button" role="tab" class="tgd-tab ${!isStart ? 'active' : ''}" data-tgd="help-tab" data-val="faq" aria-selected="${!isStart}">سوالات پرتکرار</button>
+                <button type="button" role="tab" class="tgd-tab ${isStart ? 'active' : ''}" id="tgd-tab-start" aria-selected="${isStart}">خلاصه و ابزارها</button>
+                <button type="button" role="tab" class="tgd-tab ${!isStart ? 'active' : ''}" id="tgd-tab-faq" aria-selected="${!isStart}">سوالات پرتکرار</button>
             </div>
             <div class="tgd-body">${bodyHtml}</div>
             <div class="tgd-foot">
-                <button type="button" class="tgd-btn" data-tgd="restart-tour">${ICONS.reset}<span>شروع تور</span></button>
-                <button type="button" class="tgd-btn primary" data-tgd="close-help">بستن</button>
+                <button type="button" class="tgd-btn" id="tgd-help-tour">${ICONS.reset}<span>شروع تور</span></button>
+                <button type="button" class="tgd-btn primary" id="tgd-help-close">بستن</button>
             </div>
         </div>`;
+
+        bindBtn(ov.querySelector('#tgd-help-x'), function () { close(true); });
+        bindBtn(ov.querySelector('#tgd-help-close'), function () { close(true); });
+        bindBtn(ov.querySelector('#tgd-help-role'), function () {
+            state.draftRole = normalizeRole(state.store.role);
+            showOverlayView('role');
+        });
+        bindBtn(ov.querySelector('#tgd-tab-start'), function () {
+            state.helpTab = 'start';
+            renderHelpView(ov);
+        });
+        bindBtn(ov.querySelector('#tgd-tab-faq'), function () {
+            state.helpTab = 'faq';
+            renderHelpView(ov);
+        });
+        bindBtn(ov.querySelector('#tgd-help-tour'), function () {
+            if (normalizeRole(state.store.role)) openSpotlightTour();
+            else showOverlayView('role');
+        });
+        ov.querySelectorAll('.tgd-faq-q').forEach(function (qBtn) {
+            bindBtn(qBtn, function () {
+                const box = qBtn.closest('.tgd-faq-item');
+                if (box) box.classList.toggle('open');
+            });
+        });
     }
 
-    /* ==================== مدیریت نمایش، API عمومی و رویدادها ==================== */
+    /* ==================== مدیریت نمایش و API عمومی ==================== */
 
-    function hideOverlayLayerOnly() {
+    function hideOverlayLayerOnly(immediate) {
+        clearTimeout(state.closeTimer);
         const ov = document.getElementById('tgd-overlay');
         if (ov) {
             ov.classList.remove('is-visible');
-            clearTimeout(state.closeTimer);
-            state.closeTimer = setTimeout(() => {
-                if (state.view !== 'role' && state.view !== 'summary' && state.view !== 'help') ov.classList.remove('is-mounted');
-            }, 220);
+            if (immediate) {
+                ov.classList.remove('is-mounted');
+            } else {
+                state.closeTimer = setTimeout(() => {
+                    if (state.view !== 'role' && state.view !== 'summary' && state.view !== 'help') {
+                        ov.classList.remove('is-mounted');
+                    }
+                }, 180);
+            }
         }
         try { document.body.classList.remove('tgd-open'); } catch (_) {}
     }
@@ -959,10 +1143,10 @@
         else { state.draftRole = null; showOverlayView('role'); }
     }
 
-    function close() {
+    function close(immediate) {
         state.view = null;
         hideSpotlightLayerOnly();
-        hideOverlayLayerOnly();
+        hideOverlayLayerOnly(Boolean(immediate));
         unlockBodyScroll();
         syncFabVisibility();
     }
@@ -977,89 +1161,11 @@
     function finishOnboarding(runStartAction) {
         const chosen = getActiveRoleId();
         saveStore(Object.assign({}, state.store, { seenOnboarding: true, role: chosen, tourCompletedAt: Date.now() }));
-        close();
+        close(true);
         if (runStartAction) {
             setTimeout(() => {
                 if (!performRoleStartAction(chosen)) showToast('از نوار پایین شروع کن');
             }, 220);
-        }
-    }
-
-    function handleSpotClick(e) {
-        const btn = e.target.closest('[data-tgd]');
-        if (!btn) return;
-        e.preventDefault(); e.stopPropagation();
-        const act = btn.getAttribute('data-tgd');
-        if (act === 'skip-all') {
-            saveStore(Object.assign({}, state.store, {
-                seenOnboarding: true,
-                role: normalizeRole(state.draftRole) || state.store.role,
-                tourCompletedAt: state.store.tourCompletedAt || Date.now()
-            }));
-            close();
-        } else if (act === 'spot-prev' && state.tourIndex > 0) {
-            state.tourIndex--; renderSpotlightStep();
-        } else if (act === 'spot-next') {
-            if (state.tourIndex < state.tourSteps.length - 1) { state.tourIndex++; renderSpotlightStep(); }
-            else showOverlayView('summary');
-        }
-    }
-
-    function handleOverlayClick(e) {
-        if (e.target.id === 'tgd-overlay') {
-            if (state.view === 'role' || state.view === 'summary') saveStore(Object.assign({}, state.store, { seenOnboarding: true }));
-            close();
-            return;
-        }
-        const btn = e.target.closest('[data-tgd]');
-        if (!btn) return;
-        e.preventDefault(); e.stopPropagation();
-        const act = btn.getAttribute('data-tgd');
-
-        if (act === 'pick-role') {
-            const roleId = normalizeRole(btn.getAttribute('data-role'));
-            if (!roleId) return;
-            state.draftRole = roleId;
-            const ov = ensureOverlay();
-            ov.querySelectorAll('.tgd-role-card').forEach(c => {
-                const isSel = c.getAttribute('data-role') === roleId;
-                c.classList.toggle('is-selected', isSel);
-                c.setAttribute('aria-checked', String(isSel));
-                const rd = c.querySelector('.tgd-role-radio');
-                if (rd) rd.innerHTML = isSel ? ICONS.checkSm : '';
-            });
-            const err = ov.querySelector('#tgd-role-err');
-            if (err) err.textContent = '';
-        } else if (act === 'confirm-role') {
-            const chosen = normalizeRole(state.draftRole || state.store.role);
-            if (!chosen) {
-                const grid = document.getElementById('tgd-role-grid');
-                const err = document.getElementById('tgd-role-err');
-                if (err) err.textContent = 'لطفاً اول یکی از نقش‌ها را انتخاب کن.';
-                if (grid) { grid.classList.remove('tgd-shake'); void grid.offsetWidth; grid.classList.add('tgd-shake'); }
-                return;
-            }
-            saveStore(Object.assign({}, state.store, { role: chosen }));
-            openSpotlightTour();
-        } else if (act === 'skip-all') {
-            saveStore(Object.assign({}, state.store, { seenOnboarding: true }));
-            close();
-        } else if (act === 'open-role-picker') {
-            state.draftRole = normalizeRole(state.store.role);
-            showOverlayView('role');
-        } else if (act === 'finish-and-start') {
-            finishOnboarding(true);
-        } else if (act === 'close-help') {
-            close();
-        } else if (act === 'help-tab') {
-            state.helpTab = btn.getAttribute('data-val') === 'faq' ? 'faq' : 'start';
-            renderHelpView(ensureOverlay());
-        } else if (act === 'restart-tour') {
-            if (normalizeRole(state.store.role)) openSpotlightTour();
-            else showOverlayView('role');
-        } else if (act === 'toggle-faq') {
-            const box = btn.closest('.tgd-faq-item');
-            if (box) box.classList.toggle('open');
         }
     }
 
@@ -1087,7 +1193,10 @@
         let rightPx = winW >= 768 ? 22 : 14;
         if (martellEl && isElVisible(martellEl)) {
             const mr = martellEl.getBoundingClientRect();
-            if (mr.left > winW / 2) { bottomPx = Math.max(bottomPx, Math.round(winH - mr.top) + 10); rightPx = Math.max(14, Math.round(winW - mr.right)); }
+            if (mr.left > winW / 2) {
+                bottomPx = Math.max(bottomPx, Math.round(winH - mr.top) + 10);
+                rightPx = Math.max(14, Math.round(winW - mr.right));
+            }
         }
         if (notesEl && isElVisible(notesEl)) {
             const nrr = notesEl.getBoundingClientRect();
@@ -1112,7 +1221,7 @@
             fab.setAttribute('aria-label', 'راهنمای Tilo');
             fab.title = 'راهنمای Tilo و تغییر نقش';
             fab.innerHTML = ICONS.help;
-            fab.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); open('start'); });
+            bindBtn(fab, function () { open('start'); });
             document.body.appendChild(fab);
         }
         positionGuideFab();
@@ -1132,8 +1241,7 @@
         const cleanCls = (ctx.sampleBtn.className || '').split(/\s+/).filter(c => c && c !== 'is-active' && c !== 'active').join(' ');
         if (cleanCls) btn.className = cleanCls;
         btn.innerHTML = `${ICONS.help}<span>راهنمای Tilo و تغییر نقش</span>`;
-        btn.addEventListener('click', e => {
-            e.preventDefault(); e.stopPropagation();
+        bindBtn(btn, function () {
             const closedHost = closeMoreMenu(findMoreMenuContext());
             setTimeout(() => open('start'), closedHost ? 45 : 0);
         });
@@ -1158,7 +1266,10 @@
         }
         state.activeTooltipKey = null;
         const tip = document.getElementById('tgd-tooltip');
-        if (tip) { tip.classList.remove('is-show'); setTimeout(() => { if (!state.activeTooltipKey && tip.parentNode) tip.remove(); }, 200); }
+        if (tip) {
+            tip.classList.remove('is-show');
+            setTimeout(() => { if (!state.activeTooltipKey && tip.parentNode) tip.remove(); }, 200);
+        }
     }
 
     function maybeShowHabitsTooltip() {
@@ -1169,16 +1280,17 @@
 
         injectStyles();
         hideTooltip(false);
-        const rect = habFab.getBoundingClientRect(), winW = window.innerWidth || 390;
-        const isLeft = (rect.left + rect.width / 2) < winW / 2;
+        const rect = habFab.getBoundingClientRect();
+        const vp = getViewport();
+        const isLeft = (rect.left + rect.width / 2) < vp.w / 2;
         const tip = document.createElement('aside');
         tip.id = 'tgd-tooltip';
         tip.className = isLeft ? 'is-left' : 'is-right';
         tip.setAttribute('role', 'status');
         tip.innerHTML = '<span>عادت‌ها، روزانه و کارها اینجاست</span><span class="tgd-tip-arrow"></span>';
-        tip.style.bottom = `${Math.max(12, Math.round((window.innerHeight || 700) - rect.top) + 10)}px`;
+        tip.style.bottom = `${Math.max(12, Math.round(vp.h - rect.top) + 10)}px`;
         if (isLeft) { tip.style.left = `${Math.max(10, Math.round(rect.left))}px`; tip.style.right = 'auto'; }
-        else { tip.style.right = `${Math.max(10, Math.round(winW - rect.right))}px`; tip.style.left = 'auto'; }
+        else { tip.style.right = `${Math.max(10, Math.round(vp.w - rect.right))}px`; tip.style.left = 'auto'; }
         tip.addEventListener('click', e => { e.stopPropagation(); hideTooltip(true); });
         habFab.addEventListener('click', () => { if (state.activeTooltipKey === 'habits') hideTooltip(true); }, { once: true });
         document.body.appendChild(tip);
@@ -1244,6 +1356,9 @@
         window.addEventListener('resize', onViewportMove);
         window.addEventListener('orientationchange', onViewportMove);
         window.addEventListener('scroll', onViewportMove, true);
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener('resize', onViewportMove);
+        }
 
         document.addEventListener('keydown', e => {
             if (e.key === 'Escape' && state.view) {
@@ -1251,7 +1366,7 @@
                 if (state.view === 'role' || state.view === 'tour' || state.view === 'summary') {
                     saveStore(Object.assign({}, state.store, { seenOnboarding: true }));
                 }
-                close();
+                close(true);
             }
         });
     }
