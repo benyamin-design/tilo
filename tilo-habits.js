@@ -1,6 +1,6 @@
 /**
- * tilo-habits.js (v4 — Atomic Habits Edition + Calendar-Only Right FAB)
- * ماژول مستقل عادت‌ها، کارهای روزانه و لیست کارها برای وب‌اپ فارسی tilo
+ * tilo-habits.js (v5 — Scroll/Click Lock Fix + Atomic Habits Edition + Calendar-Only Right FAB)
+ * ماژول مستقل عادت‌ها (الهام‌گرفته از Atomic Habits)، کارهای روزانه و لیست کارها برای وب‌اپ فارسی tilo
  * کلید ذخیره‌سازی اختصاصی: tilo_habits_v1 (کاملاً جدا از tilo_martell_planner)
  * منطقه زمانی: Asia/Tehran | شروع هفته: شنبه (۰ = شنبه ... ۶ = جمعه)
  */
@@ -15,7 +15,6 @@
     const SCHEMA_VERSION = 3;
     const MAX_UNDO = 30;
     const WEEKDAYS_SHORT = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
-    const WEEKDAYS_FULL = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
     const TAB_ORDER = ['habits', 'dailies', 'todos'];
 
     const HABITICA_COLORS = [
@@ -62,18 +61,15 @@
     const ICONS = {
         check: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>',
         plus: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
-        minus: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h14"/></svg>',
         close: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>',
         search: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>',
         filter: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 6h18M6 12h12M10 18h4"/></svg>',
         undo: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
-        chevrons: '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 17l5-5-5-5v10zm7-10v10l5-5-5-5z"/></svg>',
         habitsNav: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="12" y1="4" x2="12" y2="20"/><path d="M6.5 12h3M8 10.5v3M14.5 12h3"/></svg>',
         dailiesNav: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M8 14h2M14 14h2M8 17.5h2M14 17.5h2"/></svg>',
         todosNav: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.2l2.4 2.4 4.8-5.1"/></svg>',
         calNav: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 2v4M16 2v4M3 9h18"/><path d="M7.5 13h9M7.5 16.5h5"/></svg>',
         trash: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>',
-        chart: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
         edit: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>'
     };
 
@@ -84,38 +80,25 @@
             .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
             .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
     }
-    function toFaDigits(str) {
-        return String(str ?? '').replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
-    }
-    function pad2(n) {
-        return String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0');
-    }
+    function toFaDigits(str) { return String(str ?? '').replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]); }
+    function pad2(n) { return String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0'); }
     function escapeHtml(str) {
         return String(str ?? '')
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
-    function generateId(prefix) {
-        return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    }
-    function isValidHex(color) {
-        return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(String(color || '').trim());
-    }
+    function generateId(prefix) { return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`; }
+    function isValidHex(color) { return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(String(color || '').trim()); }
     function normalizeHex6(color, fallback) {
         const c = String(color || '').trim();
         if (/^#[0-9a-fA-F]{6}$/.test(c)) return c.toLowerCase();
         if (/^#[0-9a-fA-F]{3}$/.test(c)) return `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}`.toLowerCase();
-        return (fallback || '#4fc3f7').toLowerCase();
+        return (fallback || '#24cc8f').toLowerCase();
     }
-    function getContrastIconColor(hex) {
-        const safe = normalizeHex6(hex);
-        const r = parseInt(safe.slice(1, 3), 16);
-        const g = parseInt(safe.slice(3, 5), 16);
-        const b = parseInt(safe.slice(5, 7), 16);
-        return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.72 ? '#1a1820' : '#ffffff';
-    }
-    function cloneDeep(obj) {
-        try { return JSON.parse(JSON.stringify(obj)); } catch (_) { return obj; }
+    function cloneDeep(obj) { try { return JSON.parse(JSON.stringify(obj)); } catch (_) { return obj; } }
+    function prefersReducedMotion() {
+        try { return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+        catch (_) { return false; }
     }
     function getTehranTodayISO() {
         try {
@@ -137,13 +120,9 @@
         return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
     }
     function diffDaysISO(fromISO, toISO) {
-        const a = parseISOToUTCNoon(fromISO).getTime();
-        const b = parseISOToUTCNoon(toISO).getTime();
-        return Math.round((b - a) / 86400000);
+        return Math.round((parseISOToUTCNoon(toISO).getTime() - parseISOToUTCNoon(fromISO).getTime()) / 86400000);
     }
-    function getTehranDayIndex(iso) {
-        return (parseISOToUTCNoon(iso).getUTCDay() + 1) % 7; // شنبه=0 ... جمعه=6
-    }
+    function getTehranDayIndex(iso) { return (parseISOToUTCNoon(iso).getUTCDay() + 1) % 7; }
     function getTehranHeaderDate(iso) {
         try {
             return new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
@@ -200,11 +179,7 @@
         const startISO = (habit.startDate && /^\d{4}-\d{2}-\d{2}$/.test(habit.startDate)) ? habit.startDate : todayISO;
         const maxSpan = Math.min(365, Math.max(0, diffDaysISO(startISO, todayISO)));
 
-        let fullCount = 0;
-        let minCount = 0;
-        let skippedCount = 0;
-        let missedCount = 0;
-        let scheduledTotal = 0;
+        let fullCount = 0, minCount = 0, skippedCount = 0, missedCount = 0, scheduledTotal = 0;
 
         for (let i = maxSpan; i >= 0; i--) {
             const iso = addDaysISO(todayISO, -i);
@@ -216,26 +191,15 @@
 
             if (isScheduledOnDate(habit, iso)) {
                 scheduledTotal++;
-                if (st !== 'full' && st !== 'min') {
-                    // اگر امروز است و هنوز ثبت نشده، در آمار کل تا دیروز محاسبه می‌کنیم تا روز جاری ناتمام اشتباهاً منفی نشود
-                    if (iso < todayISO || st === 'skip') {
-                        missedCount++;
-                    }
-                }
+                if (st !== 'full' && st !== 'min' && (iso < todayISO || st === 'skip')) missedCount++;
             }
         }
 
-        // محاسبه زنجیره (کامل یا حداقلی زنجیره را حفظ می‌کند)
         let streak = 0;
-        let cursor = todayISO;
         const todayEntry = logs[todayISO];
-        const todayDone = todayEntry && (todayEntry.status === 'full' || todayEntry.status === 'min');
-        if (todayDone) {
-            streak = 1;
-            cursor = addDaysISO(todayISO, -1);
-        } else {
-            cursor = addDaysISO(todayISO, -1);
-        }
+        const todayDone = Boolean(todayEntry && (todayEntry.status === 'full' || todayEntry.status === 'min'));
+        if (todayDone) streak = 1;
+        let cursor = addDaysISO(todayISO, -1);
 
         for (let i = 0; i < 365; i++) {
             if (startISO && cursor < startISO) break;
@@ -247,34 +211,18 @@
             cursor = addDaysISO(cursor, -1);
         }
 
-        // محاسبه درصد پایبندی واقعی (روزهای انجام‌شده تقسیم بر روزهای برنامه‌ریزی‌شده سپری‌شده)
         let denom = scheduledTotal;
-        const todaySched = isScheduledOnDate(habit, todayISO);
-        if (todaySched && !todayDone && (!todayEntry || todayEntry.status !== 'skip') && denom > 0) {
+        if (isScheduledOnDate(habit, todayISO) && !todayDone && (!todayEntry || todayEntry.status !== 'skip') && denom > 0) {
             denom = Math.max(0, denom - 1);
         }
-        const completedForAdherence = fullCount + minCount;
-        const adherence = denom > 0
-            ? Math.min(100, Math.round((completedForAdherence / denom) * 100))
-            : (completedForAdherence > 0 ? 100 : 0);
+        const completed = fullCount + minCount;
+        const adherence = denom > 0 ? Math.min(100, Math.round((completed / denom) * 100)) : (completed > 0 ? 100 : 0);
 
-        // پیشرفت دوره آزمایشی (مثلاً ۲۱ یا ۶۶ روز)
         const trialDays = Math.max(0, Math.floor(Number(habit.trialDays) || 0));
-        const trialProgress = trialDays > 0 ? Math.min(trialDays, completedForAdherence) : 0;
+        const trialProgress = trialDays > 0 ? Math.min(trialDays, completed) : 0;
         const trialPct = trialDays > 0 ? Math.round((trialProgress / trialDays) * 100) : 0;
 
-        return {
-            fullCount,
-            minCount,
-            skippedCount,
-            missedCount,
-            streak,
-            adherence,
-            scheduledPast: denom,
-            trialDays,
-            trialProgress,
-            trialPct
-        };
+        return { fullCount, minCount, skippedCount, missedCount, streak, adherence, scheduledPast: denom, trialDays, trialProgress, trialPct };
     }
 
     function computeDailyStreak(daily, todayISO) {
@@ -292,7 +240,7 @@
         return streak;
     }
 
-    /* ==================== نرمال‌سازی داده (سازگار کامل با v1, v2, v3) ==================== */
+    /* ==================== نرمال‌سازی داده (سازگار کامل با v1..v4) ==================== */
 
     function normalizeLogs(rawLogs) {
         const out = {};
@@ -323,15 +271,11 @@
         if (!days.length) days = [0, 1, 2, 3, 4, 5, 6];
 
         const logs = normalizeLogs(h.logs);
-        // مهاجرت امن از countToday قدیمی به لاگ امروز اگر قبلاً لاگ نداشته باشد
         if (sameDay && Number(h.countToday) > 0 && !logs[todayISO]) {
             logs[todayISO] = { status: 'full', note: '', at: Date.now() };
         }
 
-        const startDate = /^\d{4}-\d{2}-\d{2}$/.test(String(h.startDate || ''))
-            ? h.startDate
-            : (lastDate || todayISO);
-
+        const startDate = /^\d{4}-\d{2}-\d{2}$/.test(String(h.startDate || '')) ? h.startDate : (lastDate || todayISO);
         const loop = h.loop && typeof h.loop === 'object' ? h.loop : {};
         const status = HABIT_STATUSES[h.status] ? h.status : 'active';
         const category = HABIT_CATEGORIES.some(c => c.id === h.category) ? h.category : 'routine';
@@ -455,7 +399,7 @@
             console.warn('[tilo-habits] save failed:', err);
             showToast('فضای ذخیره مرورگر پر شده یا در دسترس نیست', false);
         }
-        syncCalendarIntegration();
+        scheduleCalendarSync();
         return normalized;
     }
 
@@ -476,28 +420,87 @@
         return true;
     }
 
-    /* ==================== قفل هوشمند اسکرول بدنه ==================== */
+    /* ==================== قفل/آزادسازی ایمن اسکرول بدنه ==================== */
 
     const scrollLock = { lockedByUs: false, y: 0, mainTop: 0, prev: null };
+
+    function isOtherTiloModalOpen() {
+        if (!document.body) return false;
+        if (document.body.classList.contains('tltb-planner-open')) return true;
+        if (document.body.classList.contains('tgd-open')) return true;
+        if (document.querySelector('#tltb-overlay.open')) return true;
+        if (document.querySelector('#tgd-overlay.is-visible')) return true;
+        if (document.querySelector('#tn2-root.tn2-on, #tn2-root.tn2-open')) return true;
+        if (document.querySelector('.tilo-more-sheet')) return true;
+        return false;
+    }
+
     function lockBodyScroll() {
-        if (scrollLock.lockedByUs || document.body.classList.contains('tltb-planner-open') || document.body.style.position === 'fixed') return;
+        if (!document.body || scrollLock.lockedByUs) return;
+        if (isOtherTiloModalOpen() || document.body.style.position === 'fixed') return;
+
         scrollLock.lockedByUs = true;
         scrollLock.y = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
         const mainEl = document.querySelector('main');
         scrollLock.mainTop = mainEl ? mainEl.scrollTop : 0;
+
         const bs = document.body.style;
         scrollLock.prev = { position: bs.position, top: bs.top, left: bs.left, right: bs.right, width: bs.width, overflow: bs.overflow };
-        bs.position = 'fixed'; bs.top = `-${scrollLock.y}px`; bs.left = '0'; bs.right = '0'; bs.width = '100%'; bs.overflow = 'hidden';
+        bs.position = 'fixed';
+        bs.top = `-${scrollLock.y}px`;
+        bs.left = '0';
+        bs.right = '0';
+        bs.width = '100%';
+        bs.overflow = 'hidden';
     }
+
     function unlockBodyScroll() {
-        if (!scrollLock.lockedByUs) return;
+        if (!document.body || !scrollLock.lockedByUs) return;
         scrollLock.lockedByUs = false;
+        if (isOtherTiloModalOpen()) return;
+
         const bs = document.body.style;
         const p = scrollLock.prev || {};
-        bs.position = p.position || ''; bs.top = p.top || ''; bs.left = p.left || ''; bs.right = p.right || ''; bs.width = p.width || ''; bs.overflow = p.overflow || '';
-        try { window.scrollTo({ top: scrollLock.y, left: 0, behavior: 'instant' }); } catch (_) { window.scrollTo(0, scrollLock.y); }
+        bs.position = p.position || '';
+        bs.top = p.top || '';
+        bs.left = p.left || '';
+        bs.right = p.right || '';
+        bs.width = p.width || '';
+        bs.overflow = p.overflow || '';
+        try { window.scrollTo({ top: scrollLock.y, left: 0, behavior: 'instant' }); }
+        catch (_) { window.scrollTo(0, scrollLock.y); }
         const mainEl = document.querySelector('main');
         if (mainEl) mainEl.scrollTop = scrollLock.mainTop;
+    }
+
+    function sanitizeStuckBodyLock() {
+        if (!document.body) return;
+        const ov = document.getElementById('thb-overlay');
+        const ovReallyOpen = Boolean(ov && ov.classList.contains('is-visible') && uiState.isOpen);
+        if (ovReallyOpen) return;
+
+        if (ov) ov.classList.remove('is-visible', 'is-mounted', 'open');
+        try { document.body.classList.remove('thb-open'); } catch (_) {}
+
+        if (scrollLock.lockedByUs) {
+            unlockBodyScroll();
+            return;
+        }
+        if (!isOtherTiloModalOpen()) {
+            const bs = document.body.style;
+            const savedTop = bs.position === 'fixed' && /^-\d+px$/.test(bs.top) ? Math.abs(parseInt(bs.top, 10)) : null;
+            if (bs.position === 'fixed') {
+                bs.position = '';
+                bs.top = '';
+                bs.left = '';
+                bs.right = '';
+                bs.width = '';
+            }
+            if (bs.overflow === 'hidden') bs.overflow = '';
+            if (savedTop !== null && savedTop > 0) {
+                try { window.scrollTo({ top: savedTop, left: 0, behavior: 'instant' }); } catch (_) { window.scrollTo(0, savedTop); }
+            }
+        }
     }
 
     /* ==================== وضعیت UI ==================== */
@@ -510,15 +513,15 @@
         searchOpen: false,
         searchQuery: '',
         filterOpen: false,
-        filterHabits: 'active', // 'active' | 'paused' | 'completed' | 'all'
+        filterHabits: 'active',
         filterDailies: 'due',
         filterTodos: 'active',
         calStripExpanded: false,
-        sheetMode: null, // null | 'form' | 'detail'
+        sheetMode: null,
         editingType: 'habits',
         editingId: null,
         detailHabitId: null,
-        detailRange: 'week', // 'week' | 'month'
+        detailRange: 'week',
         detailSelectedDate: getTehranTodayISO(),
         formAdvancedOpen: false,
         form: {},
@@ -550,7 +553,7 @@
             el.id = 'thb-toast';
             el.setAttribute('role', 'status');
             el.addEventListener('click', e => {
-                if (e.target.closest('[data-thb-undo]')) {
+                if (e.target && e.target.closest && e.target.closest('[data-thb-undo]')) {
                     e.preventDefault(); e.stopPropagation(); performUndo();
                 }
             });
@@ -593,7 +596,7 @@
             #tltb-overlay #thb-cal-fab .thb-fab-cnt { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: rgba(154,79,233,.28); color: #e4ceff; font-size: 10.5px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
             body.tilo-theme-day #tltb-overlay #thb-cal-fab { background: #fff; color: #4c2382; border-color: rgba(154,79,233,.45); }
 
-            /* نوار روزانه‌ها و عادت‌های امروز داخل تقویم */
+            /* نوار عادت‌های امروز داخل تقویم */
             #thb-cal-strip {
                 background: #1d1a24; border-bottom: 1px solid rgba(255,255,255,.08); color: #f1eff6;
                 padding: 6px 12px 0; display: flex; flex-direction: column; flex-shrink: 0;
@@ -619,7 +622,7 @@
             .thb-cs-prog { height: 2px; background: rgba(154,79,233,.14); overflow: hidden; margin: 0 -12px; width: calc(100% + 24px); }
             .thb-cs-prog-bar { height: 100%; background: #9a4fe9; transition: width 260ms cubic-bezier(.2,0,0,1); }
 
-            /* صفحه اصلی عادت‌ها */
+            /* صفحه اصلی عادت‌ها — قفل کامل pointer-events برای جلوگیری از بلعیدن کلیک زیرین */
             html body > #thb-overlay {
                 --hb-bg: #1a1820; --hb-header: #1a1820; --hb-nav: #1d1a24;
                 --hb-card: #27242e; --hb-card-done: #222029; --hb-strip-off: #34313c;
@@ -631,11 +634,26 @@
                 position: fixed !important; inset: 0 !important; z-index: 2147483060 !important;
                 background: var(--hb-bg); color: var(--hb-text);
                 font-family: Vazirmatn, Tahoma, system-ui, -apple-system, sans-serif;
-                direction: rtl; display: none !important; flex-direction: column; overflow: hidden;
-                opacity: 0; transform: translateY(14px); transition: opacity 200ms ease, transform 240ms var(--hb-ease);
+                direction: rtl;
+                display: none !important;
+                visibility: hidden !important;
+                pointer-events: none !important;
+                flex-direction: column; overflow: hidden;
+                opacity: 0; transform: translateY(14px);
+                transition: opacity 200ms ease, transform 240ms var(--hb-ease);
             }
-            html body > #thb-overlay.is-mounted { display: flex !important; }
-            html body > #thb-overlay.is-visible { opacity: 1; transform: translateY(0); }
+            html body > #thb-overlay.is-mounted {
+                display: flex !important;
+                visibility: hidden !important;
+                pointer-events: none !important;
+            }
+            html body > #thb-overlay.is-mounted.is-visible {
+                display: flex !important;
+                visibility: visible !important;
+                pointer-events: auto !important;
+                opacity: 1;
+                transform: translateY(0);
+            }
             body.tilo-theme-day #thb-overlay {
                 --hb-bg: #f4f3f7; --hb-header: #fff; --hb-nav: #fff; --hb-card: #fff; --hb-card-done: #eceaf1;
                 --hb-strip-off: #dcd9e3; --hb-text: #221f2a; --hb-text-done: #7c7887; --hb-muted: #656072;
@@ -665,12 +683,7 @@
             .thb-body { flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px 12px 44px; }
             .thb-container { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
 
-            /* کارت عادت Atomic Habits */
-            .thb-atomic-card {
-                background: var(--hb-card); border-radius: 14px; overflow: hidden;
-                border: 1px solid var(--hb-divider); border-right: 4px solid var(--c, #24cc8f);
-                display: flex; flex-direction: column; transition: opacity 180ms ease;
-            }
+            .thb-atomic-card { background: var(--hb-card); border-radius: 14px; overflow: hidden; border: 1px solid var(--hb-divider); border-right: 4px solid var(--c, #24cc8f); display: flex; flex-direction: column; transition: opacity 180ms ease; }
             .thb-atomic-card.is-paused { opacity: .66; }
             .thb-atomic-card.is-completed { opacity: .78; }
             .thb-ac-top { display: flex; align-items: flex-start; gap: 10px; padding: 12px 12px 8px; cursor: pointer; }
@@ -683,30 +696,21 @@
             .thb-pill.is-status-paused { color: var(--hb-amber); }
             .thb-pill.is-status-completed { color: var(--hb-green); }
 
-            /* نوار آمار سریع داخل کارت */
             .thb-ac-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 0 12px 8px; }
             .thb-st-box { background: var(--hb-field); border-radius: 8px; padding: 5px 8px; text-align: center; }
             .thb-st-box strong { display: block; font-size: 12.5px; font-weight: 800; color: var(--hb-text); font-variant-numeric: tabular-nums; }
             .thb-st-box span { display: block; font-size: 10px; color: var(--hb-muted); }
 
-            /* دکمه‌های ثبت روزانه (کامل / حداقلی / انجام‌نشد) */
             .thb-ac-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; padding: 8px 12px 11px; border-top: 1px solid var(--hb-divider); }
-            .thb-log-btn {
-                min-height: 36px; border-radius: 9px; border: 1px solid var(--hb-field-border);
-                background: var(--hb-field); color: var(--hb-muted); font-size: 11.5px; font-weight: 800;
-                cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-                transition: transform 110ms ease, background-color 140ms ease, color 140ms ease;
-            }
+            .thb-log-btn { min-height: 36px; border-radius: 9px; border: 1px solid var(--hb-field-border); background: var(--hb-field); color: var(--hb-muted); font-size: 11.5px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; transition: transform 110ms ease, background-color 140ms ease, color 140ms ease; }
             .thb-log-btn:active { transform: scale(.96); }
             .thb-log-btn.is-full.active { background: rgba(36,204,143,.18); border-color: #24cc8f; color: #24cc8f; }
             .thb-log-btn.is-min.active { background: rgba(255,171,64,.18); border-color: #ffab40; color: #ffab40; }
             .thb-log-btn.is-skip.active { background: rgba(154,150,166,.22); border-color: #9a96a6; color: var(--hb-text); }
 
-            /* نوار پیشرفت دوره آزمایشی */
             .thb-trial-bar { height: 3px; background: rgba(255,255,255,.06); width: 100%; }
             .thb-trial-fill { height: 100%; background: var(--c, #24cc8f); transition: width 240ms ease; }
 
-            /* کارت ساده برای روزانه و To-Do */
             .thb-card { display: flex; align-items: stretch; min-height: 62px; border-radius: 10px; background: var(--hb-card); overflow: hidden; border: 1px solid var(--hb-divider); }
             .thb-card.is-gray { opacity: .62; }
             .thb-card.is-gray .thb-item-title { text-decoration: line-through; color: var(--hb-text-done); }
@@ -722,7 +726,6 @@
             .thb-empty strong { display: block; font-size: 14.5px; color: var(--hb-text); margin-bottom: 6px; }
             .thb-empty p { margin: 0; font-size: 12px; line-height: 1.65; }
 
-            /* نوار پایین و دکمه لوزی بنفش */
             .thb-bottom-nav { position: relative; background: var(--hb-nav); border-top: 1px solid var(--hb-divider); padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)); display: grid; grid-template-columns: 1fr 1fr 68px 1fr 1fr; align-items: center; flex-shrink: 0; }
             .thb-nav-item { min-height: 50px; border: none; background: transparent; color: var(--hb-muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 700; cursor: pointer; position: relative; }
             .thb-nav-item.active { color: #fff; }
@@ -733,9 +736,15 @@
             .thb-diamond-fab { position: absolute; top: -22px; width: 50px; height: 50px; border-radius: 12px; border: none; background: var(--hb-purple); color: #fff; transform: rotate(45deg); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 6px 18px rgba(154,79,233,.45); }
             .thb-diamond-fab > svg { transform: rotate(-45deg); width: 24px; height: 24px; }
 
-            /* Bottom Sheet فرم و صفحه جزئیات/ارزیابی عادت */
-            .thb-sheet-backdrop { position: fixed; inset: 0; z-index: 2147483180; background: rgba(10,8,16,.74); display: flex; align-items: flex-end; justify-content: center; opacity: 0; pointer-events: none; visibility: hidden; transition: opacity 180ms ease; }
-            .thb-sheet-backdrop.is-open { opacity: 1; pointer-events: auto; visibility: visible; }
+            .thb-sheet-backdrop {
+                position: fixed; inset: 0; z-index: 2147483180; background: rgba(10,8,16,.74);
+                display: flex; align-items: flex-end; justify-content: center;
+                opacity: 0; pointer-events: none !important; visibility: hidden !important;
+                transition: opacity 180ms ease;
+            }
+            #thb-overlay.is-visible .thb-sheet-backdrop.is-open {
+                opacity: 1; pointer-events: auto !important; visibility: visible !important;
+            }
             @media (min-width: 640px) { .thb-sheet-backdrop { align-items: center; padding: 16px; } }
             .thb-sheet { width: 100%; max-width: 520px; max-height: 92dvh; background: var(--hb-card); border: 1px solid var(--hb-field-border); border-radius: 20px 20px 0 0; display: flex; flex-direction: column; overflow: hidden; transform: translateY(100%); transition: transform 240ms var(--hb-ease); }
             .thb-sheet-backdrop.is-open .thb-sheet { transform: translateY(0); }
@@ -761,24 +770,18 @@
             .thb-ic-btn { width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--hb-field-border); background: var(--hb-field); font-size: 17px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
             .thb-ic-btn.active { border-color: var(--hb-purple); background: rgba(154,79,233,.22); }
 
-            /* بخش جزئیات Atomic Habits و تقویم عملکرد */
             .thb-loop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
             .thb-loop-card { background: var(--hb-field); border: 1px solid var(--hb-divider); border-radius: 10px; padding: 9px 10px; }
             .thb-loop-card strong { display: block; font-size: 11px; color: var(--hb-purple-hi); margin-bottom: 3px; }
             .thb-loop-card span { display: block; font-size: 12px; color: var(--hb-text); line-height: 1.45; }
 
             .thb-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
-            .thb-cal-cell {
-                min-height: 36px; border-radius: 8px; border: 1px solid var(--hb-divider);
-                background: var(--hb-field); color: var(--hb-muted); font-size: 11px; font-weight: 700;
-                display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer;
-            }
+            .thb-cal-cell { min-height: 36px; border-radius: 8px; border: 1px solid var(--hb-divider); background: var(--hb-field); color: var(--hb-muted); font-size: 11px; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; }
             .thb-cal-cell.is-full { background: rgba(36,204,143,.22); border-color: #24cc8f; color: #24cc8f; }
             .thb-cal-cell.is-min { background: rgba(255,171,64,.22); border-color: #ffab40; color: #ffab40; }
             .thb-cal-cell.is-skip { background: rgba(154,150,166,.22); border-color: #9a96a6; color: var(--hb-text); }
             .thb-cal-cell.is-missed { background: rgba(255,107,110,.1); border-color: rgba(255,107,110,.35); color: #ff6b6e; }
             .thb-cal-cell.is-selected { box-shadow: 0 0 0 2px var(--hb-purple); }
-            .thb-cal-cell.is-future { opacity: .35; cursor: default; }
 
             .thb-adv-toggle { width: 100%; border: 1px dashed var(--hb-field-border); background: transparent; color: var(--hb-text); border-radius: 10px; padding: 9px 12px; font-size: 12px; font-weight: 800; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
             .thb-primary-btn { flex: 1; min-height: 44px; border-radius: 11px; border: none; background: var(--hb-purple); color: #fff; font-size: 13.5px; font-weight: 800; cursor: pointer; }
@@ -790,10 +793,16 @@
                 z-index: 2147483640 !important; background: #2f2b3a; color: #f4f2f9; border: 1px solid #4a435c;
                 padding: 8px 12px; border-radius: 12px; font-family: Vazirmatn, Tahoma, sans-serif; font-size: 12.5px;
                 font-weight: 700; display: flex !important; align-items: center; gap: 10px; max-width: 92vw;
-                direction: rtl; opacity: 0; transform: translate(-50%, 12px); pointer-events: none; transition: opacity 180ms ease, transform 200ms ease;
+                direction: rtl; opacity: 0; transform: translate(-50%, 12px); pointer-events: none !important; transition: opacity 180ms ease, transform 200ms ease;
             }
-            html body > #thb-toast.is-show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+            html body > #thb-toast.is-show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto !important; }
             .thb-toast-undo { border: none; background: rgba(154,79,233,.28); color: #e4ccff; border-radius: 8px; padding: 4px 9px; font-size: 11.5px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+
+            @media (prefers-reduced-motion: reduce) {
+                #thb-overlay, #thb-overlay *, #thb-toast, #thb-cal-fab, #thb-cal-strip, #thb-cal-strip * {
+                    animation: none !important; transition-duration: 0.01ms !important;
+                }
+            }
             @media print { #thb-overlay, #thb-toast, #thb-cal-fab, #thb-cal-strip { display: none !important; } }
         `;
         document.head.appendChild(style);
@@ -818,20 +827,15 @@
     function renderHabitsListHtml() {
         const todayISO = getTehranTodayISO();
         let list = uiState.store.habits.filter(matchesSearch);
-        if (uiState.filterHabits !== 'all') {
-            list = list.filter(h => (h.status || 'active') === uiState.filterHabits);
-        }
+        if (uiState.filterHabits !== 'all') list = list.filter(h => (h.status || 'active') === uiState.filterHabits);
         if (!list.length) {
             return `<div class="thb-empty"><strong>عادتی در این بخش نیست</strong><p>با دکمه لوزی بنفش (+) پایین، یک عادت جدید همراه با هویت، نسخه حداقلی و چرخه چهارمرحله‌ای Atomic Habits بساز.</p></div>`;
         }
-
         return list.map(h => {
             const st = computeHabitStats(h, todayISO);
-            const todayLog = (h.logs && h.logs[todayISO]) || {};
-            const todayStatus = todayLog.status || '';
+            const todayStatus = (h.logs && h.logs[todayISO] && h.logs[todayISO].status) || '';
             const cat = HABIT_CATEGORIES.find(c => c.id === h.category) || HABIT_CATEGORIES[4];
             const statusLabel = HABIT_STATUSES[h.status]?.label || 'فعال';
-
             return `<article class="thb-atomic-card is-${h.status || 'active'}" style="--c:${h.color};" data-habit-id="${h.id}">
                 <div class="thb-ac-top" data-act="open-detail" data-id="${h.id}">
                     <span class="thb-ac-icon">${escapeHtml(h.icon || cat.icon)}</span>
@@ -960,8 +964,7 @@
             const iso = addDaysISO(todayISO, -i);
             const entry = h.logs && h.logs[iso];
             const sched = isScheduledOnDate(h, iso);
-            let cls = '';
-            let sym = '';
+            let cls = '', sym = '';
             if (entry && entry.status === 'full') { cls = 'is-full'; sym = '✓'; }
             else if (entry && entry.status === 'min') { cls = 'is-min'; sym = '◐'; }
             else if (entry && entry.status === 'skip') { cls = 'is-skip'; sym = '—'; }
@@ -985,7 +988,6 @@
             <div class="thb-sheet-body">
                 ${h.identity ? `<div class="thb-pill" style="align-self:flex-start;color:${h.color};">هویت: ${escapeHtml(h.identity)}</div>` : ''}
                 ${h.note ? `<div style="font-size:12.5px;color:var(--hb-muted);line-height:1.55;">${escapeHtml(h.note)}</div>` : ''}
-
                 <div class="thb-ac-stats" style="padding:0;">
                     <div class="thb-st-box"><strong>${toFaDigits(st.streak)} روز</strong><span>زنجیره فعلی</span></div>
                     <div class="thb-st-box"><strong>${toFaDigits(st.adherence)}%</strong><span>درصد پایبندی</span></div>
@@ -996,7 +998,6 @@
                     <div class="thb-st-box"><strong>${toFaDigits(st.minCount)}</strong><span>انجام حداقلی</span></div>
                     <div class="thb-st-box"><strong>${st.trialDays > 0 ? `${toFaDigits(st.trialProgress)}/${toFaDigits(st.trialDays)}` : '—'}</strong><span>دوره آزمایشی</span></div>
                 </div>
-
                 <div>
                     <span class="thb-label">چرخه چهارمرحله‌ای Atomic Habits</span>
                     <div class="thb-loop-grid">
@@ -1006,7 +1007,6 @@
                         <div class="thb-loop-card"><strong>۴. پاداش (Reward)</strong><span>${escapeHtml(loop.reward || 'تعریف نشده')}</span></div>
                     </div>
                 </div>
-
                 <div>
                     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
                         <span class="thb-label" style="margin:0;">تقویم عملکرد واقعی</span>
@@ -1017,7 +1017,6 @@
                     </div>
                     <div class="thb-cal-grid">${calCells.join('')}</div>
                 </div>
-
                 <div style="background:var(--hb-field);border:1px solid var(--hb-divider);border-radius:11px;padding:10px;display:flex;flex-direction:column;gap:8px;">
                     <div style="font-size:12px;font-weight:800;">ثبت و یادداشت روز ${getShortFaDate(selISO)}</div>
                     <div class="thb-ac-actions" style="padding:0;border:none;">
@@ -1043,34 +1042,21 @@
         const todayISO = getTehranTodayISO();
         if (item) {
             uiState.form = {
-                title: item.title || '',
-                note: item.note || '',
-                identity: item.identity || '',
-                category: item.category || 'routine',
-                icon: item.icon || '🌱',
-                color: normalizeHex6(item.color, '#24cc8f'),
-                cueTime: item.cueTime || '',
-                days: Array.isArray(item.days) ? item.days.slice() : [0, 1, 2, 3, 4, 5, 6],
-                durationMins: Number(item.durationMins) || 0,
-                minVersion: item.minVersion || '',
-                startDate: item.startDate || todayISO,
-                trialDays: Number(item.trialDays) || 0,
-                status: item.status || 'active',
-                cue: item.loop?.cue || '',
-                craving: item.loop?.craving || '',
-                response: item.loop?.response || '',
-                reward: item.loop?.reward || '',
-                priority: item.priority || 'medium',
-                dueDate: item.dueDate || ''
+                title: item.title || '', note: item.note || '', identity: item.identity || '',
+                category: item.category || 'routine', icon: item.icon || '🌱', color: normalizeHex6(item.color, '#24cc8f'),
+                cueTime: item.cueTime || '', days: Array.isArray(item.days) ? item.days.slice() : [0, 1, 2, 3, 4, 5, 6],
+                durationMins: Number(item.durationMins) || 0, minVersion: item.minVersion || '',
+                startDate: item.startDate || todayISO, trialDays: Number(item.trialDays) || 0, status: item.status || 'active',
+                cue: item.loop?.cue || '', craving: item.loop?.craving || '', response: item.loop?.response || '', reward: item.loop?.reward || '',
+                priority: item.priority || 'medium', dueDate: item.dueDate || ''
             };
         } else {
             uiState.form = {
                 title: '', note: '', identity: '', category: 'routine', icon: '🌱',
                 color: uiState.editingType === 'todos' ? '#9a4fe9' : '#24cc8f',
-                cueTime: '', days: [0, 1, 2, 3, 4, 5, 6], durationMins: 10,
-                minVersion: '', startDate: todayISO, trialDays: 21, status: 'active',
-                cue: '', craving: '', response: '', reward: '',
-                priority: 'medium', dueDate: ''
+                cueTime: '', days: [0, 1, 2, 3, 4, 5, 6], durationMins: 10, minVersion: '',
+                startDate: todayISO, trialDays: 21, status: 'active',
+                cue: '', craving: '', response: '', reward: '', priority: 'medium', dueDate: ''
             };
         }
         renderFormSheet();
@@ -1108,14 +1094,8 @@
                     <div class="thb-color-row">${HABIT_ICONS.map(ic => `<button type="button" class="thb-ic-btn ${f.icon === ic ? 'active' : ''}" data-act="pick-icon" data-icon="${ic}">${ic}</button>`).join('')}</div>
                 </div>
                 <div class="thb-grid-2">
-                    <div>
-                        <label class="thb-label" for="thb-f-cueTime">زمان / نشانه اجرا</label>
-                        <input type="text" id="thb-f-cueTime" class="thb-input" value="${escapeHtml(f.cueTime)}" placeholder="مثلاً: بعد از صبحانه" />
-                    </div>
-                    <div>
-                        <label class="thb-label" for="thb-f-min">نسخه حداقلی (روز سخت)</label>
-                        <input type="text" id="thb-f-min" class="thb-input" value="${escapeHtml(f.minVersion)}" placeholder="مثلاً: فقط ۲ صفحه" />
-                    </div>
+                    <div><label class="thb-label" for="thb-f-cueTime">زمان / نشانه اجرا</label><input type="text" id="thb-f-cueTime" class="thb-input" value="${escapeHtml(f.cueTime)}" placeholder="مثلاً: بعد از صبحانه" /></div>
+                    <div><label class="thb-label" for="thb-f-min">نسخه حداقلی (روز سخت)</label><input type="text" id="thb-f-min" class="thb-input" value="${escapeHtml(f.minVersion)}" placeholder="مثلاً: فقط ۲ صفحه" /></div>
                 </div>
                 <div>
                     <span class="thb-label">روزهای تکرار</span>
@@ -1181,16 +1161,13 @@
         const type = uiState.editingType;
         const isEdit = Boolean(uiState.editingId);
         const todayISO = getTehranTodayISO();
+        rememberCustomColor(f.color);
         pushUndoSnapshot(isEdit ? 'ویرایش' : 'افزودن');
 
         if (type === 'habits') {
             const payload = {
-                title,
-                note: String(f.note || '').trim(),
-                identity: String(f.identity || '').trim(),
-                category: f.category || 'routine',
-                icon: f.icon || '🌱',
-                color: normalizeHex6(f.color, '#24cc8f'),
+                title, note: String(f.note || '').trim(), identity: String(f.identity || '').trim(),
+                category: f.category || 'routine', icon: f.icon || '🌱', color: normalizeHex6(f.color, '#24cc8f'),
                 cueTime: String(f.cueTime || '').trim(),
                 days: Array.isArray(f.days) && f.days.length ? f.days.slice().sort((a, b) => a - b) : [0, 1, 2, 3, 4, 5, 6],
                 durationMins: Math.max(0, Math.floor(Number(f.durationMins) || 0)),
@@ -1335,14 +1312,18 @@
 
     function bindEvents(ov) {
         ov.addEventListener('click', e => {
-            if (e.target.id === 'thb-sheet-backdrop') { closeSheet(); return; }
-            const el = e.target.closest('[data-act]');
+            if (e.target && e.target.id === 'thb-sheet-backdrop') {
+                e.preventDefault();
+                closeSheet();
+                return;
+            }
+            const el = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
             if (!el || !ov.contains(el)) return;
-            e.preventDefault(); e.stopPropagation();
+            e.preventDefault();
+            e.stopPropagation();
             const act = el.getAttribute('data-act');
 
-            if (act === 'close') close();
-            else if (act === 'go-calendar') close();
+            if (act === 'close' || act === 'go-calendar') close();
             else if (act === 'undo') performUndo();
             else if (act === 'toggle-search') { uiState.searchOpen = !uiState.searchOpen; updateHeaderAndNav(); }
             else if (act === 'toggle-filter') { uiState.filterOpen = !uiState.filterOpen; updateHeaderAndNav(); }
@@ -1406,7 +1387,7 @@
         });
 
         ov.addEventListener('input', e => {
-            const id = e.target.id;
+            const id = e.target && e.target.id;
             if (id === 'thb-search-in') { uiState.searchQuery = e.target.value; renderActiveList(); }
             else if (id === 'thb-f-title') uiState.form.title = e.target.value;
             else if (id === 'thb-f-note') uiState.form.note = e.target.value;
@@ -1424,8 +1405,19 @@
         });
 
         ov.addEventListener('change', e => {
-            if (e.target.id === 'thb-f-cat') uiState.form.category = e.target.value;
-            else if (e.target.id === 'thb-f-status') uiState.form.status = e.target.value;
+            const id = e.target && e.target.id;
+            if (id === 'thb-f-cat') uiState.form.category = e.target.value;
+            else if (id === 'thb-f-status') uiState.form.status = e.target.value;
+        });
+
+        ov.addEventListener('keydown', e => {
+            if (e.key === 'Enter' && e.target && e.target.id === 'thb-f-title') {
+                e.preventDefault();
+                submitForm();
+            } else if (e.key === 'Enter' && e.target && e.target.id === 'thb-detail-note-in') {
+                e.preventDefault();
+                logHabitForDate(uiState.detailHabitId, uiState.detailSelectedDate, undefined, e.target.value.trim());
+            }
         });
     }
 
@@ -1446,6 +1438,9 @@
     }
 
     function syncCalendarIntegration() {
+        const strayFab = document.getElementById('thb-fab');
+        if (strayFab) strayFab.remove();
+
         const calOverlay = document.getElementById('tltb-overlay');
         if (!calOverlay || !calOverlay.classList.contains('open')) return;
 
@@ -1461,6 +1456,7 @@
             calFab = document.createElement('button');
             calFab.type = 'button';
             calFab.id = 'thb-cal-fab';
+            calFab.setAttribute('aria-label', 'باز کردن عادت‌ها');
             calFab.innerHTML = `<span class="thb-fab-diamond"></span><span>عادت‌ها</span><span class="thb-fab-cnt" id="thb-cal-fab-cnt" style="display:none;"></span>`;
             calFab.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); open('habits'); });
             calOverlay.appendChild(calFab);
@@ -1479,11 +1475,12 @@
             if (strip) strip.remove();
             strip = document.createElement('section');
             strip.id = 'thb-cal-strip';
+            strip.setAttribute('aria-label', 'عادت‌های امروز');
             strip.addEventListener('click', e => {
-                e.stopPropagation();
-                const b = e.target.closest('[data-cs-act]');
+                const b = e.target && e.target.closest ? e.target.closest('[data-cs-act]') : null;
                 if (!b) return;
                 e.preventDefault();
+                e.stopPropagation();
                 const act = b.getAttribute('data-cs-act');
                 if (act === 'toggle-exp') { uiState.calStripExpanded = !uiState.calStripExpanded; strip.classList.toggle('is-exp', uiState.calStripExpanded); }
                 else if (act === 'open-full') open('habits');
@@ -1492,6 +1489,10 @@
             calOverlay.insertBefore(strip, scrollArea);
         }
         strip.classList.toggle('is-exp', Boolean(uiState.calStripExpanded && dueHabits.length));
+
+        const sig = `${doneHabits}/${dueHabits.length}|${pct}|` + dueHabits.map(h => `${h.id}:${h.logs?.[todayISO]?.status || ''}:${h.color}:${h.title}`).join(',');
+        if (strip.dataset.sig === sig) return;
+        strip.dataset.sig = sig;
 
         const chips = dueHabits.map(h => {
             const st = h.logs?.[todayISO]?.status || '';
@@ -1505,41 +1506,78 @@
         </div>${dueHabits.length ? `<div class="thb-cs-collapse"><div class="thb-cs-collapse-in"><div class="thb-cs-row">${chips}</div></div></div>` : ''}<div class="thb-cs-prog"><div class="thb-cs-prog-bar" style="width:${pct}%"></div></div>`;
     }
 
-    /* ==================== API عمومی و راه‌اندازی ==================== */
+    let calSyncQueued = false;
+    function scheduleCalendarSync() {
+        if (calSyncQueued) return;
+        calSyncQueued = true;
+        requestAnimationFrame(() => {
+            calSyncQueued = false;
+            syncCalendarIntegration();
+        });
+    }
+
+    /* ==================== API عمومی (open / close مطمئن و بدون قفل باقی‌مانده) ==================== */
 
     function open(initialTab) {
-        injectStyles();
-        clearTimeout(overlayCloseTimer);
-        uiState.store = loadStore();
-        if (TAB_ORDER.includes(initialTab)) uiState.activeTab = initialTab;
-        const ov = ensureOverlay();
-        if (!uiState.isOpen) {
-            lockBodyScroll();
-            uiState.isOpen = true;
-            document.body.classList.add('thb-open');
-            ov.classList.add('is-mounted');
-            updateHeaderAndNav();
-            renderActiveList();
-            requestAnimationFrame(() => ov.classList.add('is-visible'));
-        } else {
-            updateHeaderAndNav();
-            renderActiveList();
+        try {
+            injectStyles();
+            clearTimeout(overlayCloseTimer);
+            uiState.store = loadStore();
+            if (TAB_ORDER.includes(initialTab)) uiState.activeTab = initialTab;
+            const ov = ensureOverlay();
+
+            if (!uiState.isOpen) {
+                uiState.isOpen = true;
+                uiState.sheetMode = null;
+                closeSheet();
+                lockBodyScroll();
+                try { document.body.classList.add('thb-open'); } catch (_) {}
+                ov.classList.add('is-mounted');
+                updateHeaderAndNav();
+                renderActiveList();
+                if (prefersReducedMotion()) {
+                    ov.classList.add('is-visible');
+                } else {
+                    requestAnimationFrame(() => {
+                        if (uiState.isOpen) ov.classList.add('is-visible');
+                    });
+                }
+            } else {
+                ov.classList.add('is-mounted', 'is-visible');
+                updateHeaderAndNav();
+                renderActiveList();
+            }
+        } catch (err) {
+            console.error('[tilo-habits] open failed:', err);
+            close(true);
         }
     }
 
-    function close() {
-        if (!uiState.isOpen) return;
+    function close(immediate) {
+        // ۱) وضعیت بسته می‌شود
         uiState.isOpen = false;
         closeSheet();
+        clearTimeout(overlayCloseTimer);
+
         const ov = document.getElementById('thb-overlay');
-        if (ov) {
-            ov.classList.remove('is-visible');
-            clearTimeout(overlayCloseTimer);
-            overlayCloseTimer = setTimeout(() => { if (!uiState.isOpen) ov.classList.remove('is-mounted'); }, 220);
-        }
-        document.body.classList.remove('thb-open');
+        // ۲) بلافاصله is-visible برداشته می‌شود تا pointer-events درجا none شود
+        if (ov) ov.classList.remove('is-visible', 'open');
+
+        // ۳) بلافاصله کلاس بدنه و قفل اسکرول آزاد می‌شوند (بدون انتظار برای تایمر)
+        try { document.body.classList.remove('thb-open'); } catch (_) {}
         unlockBodyScroll();
-        syncCalendarIntegration();
+
+        // ۴) سپس is-mounted حذف می‌شود
+        if (ov) {
+            if (immediate || prefersReducedMotion()) {
+                ov.classList.remove('is-mounted');
+            } else {
+                overlayCloseTimer = setTimeout(() => {
+                    if (!uiState.isOpen) ov.classList.remove('is-mounted');
+                }, 220);
+            }
+        }
+        scheduleCalendarSync();
     }
 
     function toggle() { if (uiState.isOpen) close(); else open('habits'); }
@@ -1548,13 +1586,42 @@
 
     function boot() {
         injectStyles();
-        syncCalendarIntegration();
-        const obs = new MutationObserver(() => {
-            if (document.getElementById('tltb-overlay')?.classList.contains('open')) syncCalendarIntegration();
+        sanitizeStuckBodyLock();
+        scheduleCalendarSync();
+
+        const obs = new MutationObserver(muts => {
+            for (const m of muts) {
+                const t = m.target;
+                if (!t) continue;
+                if (t.id === 'thb-cal-strip' || t.id === 'thb-cal-fab' || t.id === 'thb-overlay' || t.id === 'thb-toast') continue;
+                if (t.closest && (t.closest('#thb-cal-strip') || t.closest('#thb-overlay') || t.closest('#thb-cal-fab'))) continue;
+                if (m.addedNodes && m.addedNodes.length === 1 && (m.addedNodes[0].id === 'thb-cal-fab' || m.addedNodes[0].id === 'thb-cal-strip')) continue;
+                if (t.id === 'tltb-overlay' || (t.closest && t.closest('#tltb-overlay')) || (m.addedNodes && Array.from(m.addedNodes).some(n => n.id === 'tltb-overlay'))) {
+                    scheduleCalendarSync();
+                    break;
+                }
+            }
         });
-        if (document.body) obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
-        window.addEventListener('resize', syncCalendarIntegration);
-        window.addEventListener('tilo:planner-updated', syncCalendarIntegration);
+        if (document.body) {
+            obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+        }
+
+        window.addEventListener('resize', scheduleCalendarSync);
+        window.addEventListener('tilo:planner-updated', scheduleCalendarSync);
+        document.addEventListener('keydown', e => {
+            if (e.key !== 'Escape' || !uiState.isOpen) return;
+            e.preventDefault();
+            if (uiState.sheetMode) closeSheet();
+            else close();
+        });
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                uiState.store = loadStore();
+                if (uiState.isOpen) { updateHeaderAndNav(); renderActiveList(); }
+                else sanitizeStuckBodyLock();
+                scheduleCalendarSync();
+            }
+        });
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
