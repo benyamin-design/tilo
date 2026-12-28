@@ -1,7 +1,7 @@
 /**
- * tilo-sync.js (v1 — GitHub Private Gist Auto-Sync for tilo)
- * همگام‌سازی خودکار و رایگان اطلاعات بین گوشی و لپ‌تاپ از طریق GitHub Private Gist
- * کاملاً مستقل، بدون نیاز به سرور، بدون تغییر در فایل‌های دیگر، با قفل‌نشوی ضدباگ
+ * tilo-sync.js (v2 — Fixed Conflict/Zombie Timer Sync, Per-Key Versioning, Tombstones & ETag Polling)
+ * همگام‌سازی خودکار و دقیق بین گوشی و لپ‌تاپ از طریق GitHub Private Gist
+ * رفع کامل باگ باز شدن مجدد تایمر، ذخیره کلیدبه‌کلید با تاریخچه حذف (Tombstone) و بدون قفل صفحه
  */
 (function () {
     'use strict';
@@ -12,12 +12,18 @@
     /* ==================== Constants ==================== */
 
     const CFG_KEY = 'tilo_sync_cfg_v1';
-    const META_KEY = 'tilo_sync_meta_v1';
+    const META_KEY = 'tilo_sync_meta_v2';
+    const OLD_META_KEY = 'tilo_sync_meta_v1';
     const GIST_FILENAME = 'tilo-cloud-sync-v1.json';
-    const GIST_DESCRIPTION = 'Tilo Private Cloud Sync (Auto-generated — Do not make public)';
+    const GIST_DESCRIPTION = 'Tilo Private Cloud Sync v2 (Auto-generated — Keep Private)';
     const RELOAD_GUARD_KEY = 'tilo_sync_reload_ts';
-    const PUSH_DEBOUNCE_MS = 2500;
-    const AUTO_PULL_INTERVAL_MS = 45000;
+
+    const USER_PUSH_DEBOUNCE_MS = 900;
+    const USER_PUSH_MAX_WAIT_MS = 2500;
+    const PASSIVE_PUSH_INTERVAL_MS = 25000;
+    const AUTO_POLL_INTERVAL_MS = 10000;
+    const USER_GESTURE_WINDOW_MS = 3500;
+    const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
     function isExcludedKey(key) {
         if (!key || typeof key !== 'string') return true;
@@ -44,7 +50,55 @@
     function rawRemove(k) { try { nativeRemoveItem.call(window.localStorage, k); } catch (_) {} }
     function rawGet(k) { try { return window.localStorage.getItem(k); } catch (_) { return null; } }
 
-    /* ==================== Config, Meta & Hashing ==================== */
+    /* ==================== State & Clock Calibration ==================== */
+
+    const state = {
+        isOpen: false,
+        syncing: false,
+        queuedSync: false,
+        statusKind: 'idle',
+        statusText: 'اتصال ابر',
+        lastError: '',
+        pushTimer: null,
+        pushFirstQueuedAt: 0,
+        lastPassivePushAt: 0,
+        applyingRemote: false,
+        reloading: false,
+        needsReloadBanner: false,
+        lastUserGestureAt: 0,
+        clockOffset: 0,
+        etag: '',
+        remoteProtectedKeys: {}
+    };
+
+    function syncedNow(minFloor) {
+        const meta = loadMeta();
+        const floor = Math.max(Number(minFloor) || 0, Number(meta.lastSyncedRemoteAt) || 0);
+        const est = Date.now() + (state.clockOffset || 0);
+        return est > floor ? est : floor + 5;
+    }
+
+    function calibrateClockFromHeader(res, remoteTs) {
+        try {
+            const dateHdr = res && res.headers && res.headers.get('date');
+            if (dateHdr) {
+                const srvMs = Date.parse(dateHdr);
+                if (!Number.isNaN(srvMs)) {
+                    state.clockOffset = srvMs - Date.now();
+                    return;
+                }
+            }
+        } catch (_) {}
+        if (remoteTs && remoteTs > Date.now() + 3000) {
+            state.clockOffset = Math.max(state.clockOffset, remoteTs - Date.now());
+        }
+    }
+
+    function isRecentUserGesture() {
+        return (Date.now() - state.lastUserGestureAt) <= USER_GESTURE_WINDOW_MS;
+    }
+
+    /* ==================== Config & Per-Key Meta ==================== */
 
     function loadCfg() {
         try {
@@ -53,10 +107,11 @@
                 token: typeof p.token === 'string' ? p.token.trim() : '',
                 gistId: typeof p.gistId === 'string' ? p.gistId.trim() : '',
                 username: typeof p.username === 'string' ? p.username.trim() : '',
-                autoSync: p.autoSync !== false
+                autoSync: p.autoSync !== false,
+                autoReload: p.autoReload !== false
             };
         } catch (_) {
-            return { token: '', gistId: '', username: '', autoSync: true };
+            return { token: '', gistId: '', username: '', autoSync: true, autoReload: true };
         }
     }
 
@@ -65,29 +120,94 @@
             token: String(cfg.token || '').trim(),
             gistId: String(cfg.gistId || '').trim(),
             username: String(cfg.username || '').trim(),
-            autoSync: cfg.autoSync !== false
+            autoSync: cfg.autoSync !== false,
+            autoReload: cfg.autoReload !== false
         }));
+    }
+
+    function makeDeviceId() {
+        return `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     }
 
     function loadMeta() {
         try {
-            const p = JSON.parse(rawGet(META_KEY) || '{}');
-            return {
-                localUpdatedAt: Number(p.localUpdatedAt) || 0,
-                lastSyncedRemoteAt: Number(p.lastSyncedRemoteAt) || 0,
-                lastSyncedHash: typeof p.lastSyncedHash === 'string' ? p.lastSyncedHash : '',
-                lastSyncLabel: typeof p.lastSyncLabel === 'string' ? p.lastSyncLabel : '',
-                deviceId: typeof p.deviceId === 'string' && p.deviceId ? p.deviceId : `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
-            };
-        } catch (_) {
-            return {
-                localUpdatedAt: 0, lastSyncedRemoteAt: 0, lastSyncedHash: '', lastSyncLabel: '',
-                deviceId: `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
-            };
-        }
+            const raw = rawGet(META_KEY);
+            if (raw) {
+                const p = JSON.parse(raw);
+                return {
+                    deviceId: typeof p.deviceId === 'string' && p.deviceId ? p.deviceId : makeDeviceId(),
+                    lastSyncedRemoteAt: Number(p.lastSyncedRemoteAt) || 0,
+                    lastSyncLabel: typeof p.lastSyncLabel === 'string' ? p.lastSyncLabel : '',
+                    lastWriterLabel: typeof p.lastWriterLabel === 'string' ? p.lastWriterLabel : '',
+                    hasSyncedOnce: Boolean(p.hasSyncedOnce),
+                    keys: (p.keys && typeof p.keys === 'object' && !Array.isArray(p.keys)) ? p.keys : {}
+                };
+            }
+            const oldRaw = rawGet(OLD_META_KEY);
+            if (oldRaw) {
+                const o = JSON.parse(oldRaw);
+                const migrated = {
+                    deviceId: (o && o.deviceId) ? String(o.deviceId) : makeDeviceId(),
+                    lastSyncedRemoteAt: Number(o && o.lastSyncedRemoteAt) || 0,
+                    lastSyncLabel: (o && o.lastSyncLabel) ? String(o.lastSyncLabel) : '',
+                    lastWriterLabel: '',
+                    hasSyncedOnce: Boolean(o && o.lastSyncedHash),
+                    keys: {}
+                };
+                saveMeta(migrated);
+                return migrated;
+            }
+        } catch (_) {}
+        const fresh = {
+            deviceId: makeDeviceId(),
+            lastSyncedRemoteAt: 0,
+            lastSyncLabel: '',
+            lastWriterLabel: '',
+            hasSyncedOnce: false,
+            keys: {}
+        };
+        saveMeta(fresh);
+        return fresh;
     }
 
-    function saveMeta(meta) { rawSet(META_KEY, JSON.stringify(meta)); }
+    function saveMeta(meta) {
+        const now = Date.now() + (state.clockOffset || 0);
+        const cleanedKeys = {};
+        const src = (meta && meta.keys && typeof meta.keys === 'object') ? meta.keys : {};
+        Object.keys(src).forEach(k => {
+            if (isExcludedKey(k)) return;
+            const e = src[k];
+            if (!e || typeof e !== 'object') return;
+            if (e.del && e.t && (now - e.t > TOMBSTONE_TTL_MS)) return;
+            cleanedKeys[k] = {
+                t: Number(e.t) || 0,
+                uAt: Number(e.uAt) || 0,
+                d: String(e.d || ''),
+                del: Boolean(e.del),
+                h: String(e.h || ''),
+                dirty: Boolean(e.dirty),
+                dirtyUser: Boolean(e.dirtyUser)
+            };
+        });
+        rawSet(META_KEY, JSON.stringify({
+            deviceId: meta.deviceId || makeDeviceId(),
+            lastSyncedRemoteAt: Number(meta.lastSyncedRemoteAt) || 0,
+            lastSyncLabel: String(meta.lastSyncLabel || ''),
+            lastWriterLabel: String(meta.lastWriterLabel || ''),
+            hasSyncedOnce: Boolean(meta.hasSyncedOnce),
+            keys: cleanedKeys
+        }));
+    }
+
+    function hashString(str) {
+        const s = String(str ?? '');
+        let h = 2166136261;
+        for (let i = 0; i < s.length; i++) {
+            h ^= s.charCodeAt(i);
+            h = Math.imul(h, 16777619);
+        }
+        return (h >>> 0).toString(36) + '_' + s.length;
+    }
 
     function collectLocalData() {
         const data = {};
@@ -106,26 +226,6 @@
         return data;
     }
 
-    function stableStringifyData(dataObj) {
-        const keys = Object.keys(dataObj || {}).filter(k => !isExcludedKey(k)).sort();
-        const ordered = {};
-        for (const k of keys) ordered[k] = String(dataObj[k]);
-        return JSON.stringify(ordered);
-    }
-
-    function hashString(str) {
-        let h = 2166136261;
-        for (let i = 0; i < str.length; i++) {
-            h ^= str.charCodeAt(i);
-            h = Math.imul(h, 16777619);
-        }
-        return (h >>> 0).toString(36) + '_' + str.length;
-    }
-
-    function getLocalDataHash(dataObj) {
-        return hashString(stableStringifyData(dataObj || collectLocalData()));
-    }
-
     function escapeHtml(str) {
         return String(str ?? '')
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -136,22 +236,170 @@
         if (!ts) return 'هنوز انجام نشده';
         try {
             return new Intl.DateTimeFormat('fa-IR', {
-                timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short'
+                timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', second: '2-digit'
             }).format(new Date(ts));
         } catch (_) { return new Date(ts).toLocaleTimeString(); }
     }
 
-    function extractInnerUpdatedAt(jsonStr) {
-        try {
-            const o = JSON.parse(jsonStr);
-            if (o && typeof o === 'object' && typeof o.updatedAt === 'number') return o.updatedAt;
-        } catch (_) {}
-        return 0;
+    /* ==================== Recording Local Changes Precisely ==================== */
+
+    function recordLocalKeyChange(key, newVal, isDelete, isUserAct) {
+        if (isExcludedKey(key)) return;
+        const meta = loadMeta();
+        const prev = meta.keys[key] || { t: 0, uAt: 0, d: '', del: false, h: '', dirty: false, dirtyUser: false };
+        const now = syncedNow(Math.max(prev.t, prev.uAt));
+
+        meta.keys[key] = {
+            t: now,
+            uAt: isUserAct ? now : (prev.uAt || 0),
+            d: meta.deviceId,
+            del: Boolean(isDelete),
+            h: isDelete ? '' : hashString(newVal),
+            dirty: true,
+            dirtyUser: Boolean(isUserAct || prev.dirtyUser)
+        };
+        saveMeta(meta);
     }
 
-    /* ==================== GitHub Gist API Helpers ==================== */
+    function reconcileUntrackedLocalKeys() {
+        const meta = loadMeta();
+        const localData = collectLocalData();
+        let changed = false;
 
-    async function ghRequest(token, path, options = {}) {
+        Object.keys(localData).forEach(k => {
+            const h = hashString(localData[k]);
+            const entry = meta.keys[k];
+            if (!entry) {
+                const ts = meta.hasSyncedOnce ? syncedNow(0) : 1;
+                meta.keys[k] = {
+                    t: ts, uAt: ts, d: meta.deviceId, del: false, h,
+                    dirty: meta.hasSyncedOnce, dirtyUser: meta.hasSyncedOnce
+                };
+                changed = true;
+            } else if (!entry.del && entry.h && entry.h !== h) {
+                const ts = syncedNow(entry.t);
+                entry.t = ts;
+                entry.h = h;
+                entry.d = meta.deviceId;
+                entry.dirty = true;
+                changed = true;
+            }
+        });
+
+        Object.keys(meta.keys).forEach(k => {
+            const entry = meta.keys[k];
+            if (entry && !entry.del && !(k in localData)) {
+                const ts = syncedNow(entry.t);
+                meta.keys[k] = {
+                    t: ts, uAt: ts, d: meta.deviceId, del: true, h: '',
+                    dirty: true, dirtyUser: true
+                };
+                changed = true;
+            }
+        });
+
+        if (changed) saveMeta(meta);
+        return meta;
+    }
+
+    /* ==================== Payload Format v2 (with v1 Backward Compat) ==================== */
+
+    function parseRemotePayload(rawText) {
+        let parsed = null;
+        try { parsed = JSON.parse(rawText); } catch (_) { parsed = null; }
+        if (!parsed || typeof parsed !== 'object') {
+            return { version: 2, updatedAt: 0, lastWriterDevice: '', keys: {} };
+        }
+
+        if (parsed.version === 2 && parsed.keys && typeof parsed.keys === 'object') {
+            const cleanKeys = {};
+            Object.keys(parsed.keys).forEach(k => {
+                if (isExcludedKey(k)) return;
+                const e = parsed.keys[k];
+                if (!e || typeof e !== 'object') return;
+                cleanKeys[k] = {
+                    v: e.del ? null : (e.v === null || e.v === undefined ? null : String(e.v)),
+                    t: Number(e.t) || Number(parsed.updatedAt) || 0,
+                    uAt: Number(e.uAt) || Number(e.t) || Number(parsed.updatedAt) || 0,
+                    d: String(e.d || parsed.lastWriterDevice || ''),
+                    del: Boolean(e.del)
+                };
+            });
+            return {
+                version: 2,
+                updatedAt: Number(parsed.updatedAt) || 0,
+                lastWriterDevice: String(parsed.lastWriterDevice || ''),
+                keys: cleanKeys
+            };
+        }
+
+        const v1Data = (parsed.data && typeof parsed.data === 'object') ? parsed.data : {};
+        const v1Ts = Number(parsed.updatedAt) || 0;
+        const v1Dev = String(parsed.deviceId || '');
+        const cleanKeys = {};
+        Object.keys(v1Data).forEach(k => {
+            if (isExcludedKey(k) || v1Data[k] === null || v1Data[k] === undefined) return;
+            cleanKeys[k] = { v: String(v1Data[k]), t: v1Ts, uAt: v1Ts, d: v1Dev, del: false };
+        });
+        return { version: 2, updatedAt: v1Ts, lastWriterDevice: v1Dev, keys: cleanKeys };
+    }
+
+    function buildV2Payload(meta, localData, mergedKeysMap) {
+        const keysOut = {};
+        const now = syncedNow(0);
+        const sourceMap = mergedKeysMap || null;
+
+        if (sourceMap) {
+            Object.keys(sourceMap).sort().forEach(k => {
+                if (isExcludedKey(k)) return;
+                const e = sourceMap[k];
+                if (!e) return;
+                if (e.del && e.t && (now - e.t > TOMBSTONE_TTL_MS)) return;
+                keysOut[k] = {
+                    v: e.del ? null : String(e.v ?? ''),
+                    t: Number(e.t) || now,
+                    uAt: Number(e.uAt) || 0,
+                    d: String(e.d || meta.deviceId),
+                    del: Boolean(e.del)
+                };
+            });
+        } else {
+            const allKeys = new Set([...Object.keys(localData), ...Object.keys(meta.keys || {})]);
+            Array.from(allKeys).sort().forEach(k => {
+                if (isExcludedKey(k)) return;
+                const hasL = Object.prototype.hasOwnProperty.call(localData, k);
+                const m = meta.keys && meta.keys[k];
+                if (hasL) {
+                    keysOut[k] = {
+                        v: String(localData[k]),
+                        t: (m && m.t) || now,
+                        uAt: (m && m.uAt) || (m && m.t) || now,
+                        d: (m && m.d) || meta.deviceId,
+                        del: false
+                    };
+                } else if (m && m.del && (now - m.t <= TOMBSTONE_TTL_MS)) {
+                    keysOut[k] = {
+                        v: null,
+                        t: m.t || now,
+                        uAt: m.uAt || m.t || now,
+                        d: m.d || meta.deviceId,
+                        del: true
+                    };
+                }
+            });
+        }
+
+        return {
+            version: 2,
+            updatedAt: now,
+            lastWriterDevice: meta.deviceId,
+            keys: keysOut
+        };
+    }
+
+    /* ==================== GitHub Gist API (with ETag 304 support) ==================== */
+
+    async function ghFetch(token, path, options = {}) {
         const url = path.startsWith('http') ? path : `https://api.github.com${path}`;
         const headers = Object.assign({
             'Accept': 'application/vnd.github+json',
@@ -159,14 +407,26 @@
             'X-GitHub-Api-Version': '2022-11-28'
         }, options.headers || {});
 
-        if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+        if (options.body && !headers['Content-Type']) {
+            headers['Content-Type'] = 'application/json';
+        }
 
-        const res = await fetch(url, {
+        const fetchOpts = {
             method: options.method || 'GET',
             headers,
             body: options.body,
             cache: 'no-store'
-        });
+        };
+        if (options.keepalive && (!options.body || options.body.length < 55000)) {
+            fetchOpts.keepalive = true;
+        }
+
+        const res = await fetch(url, fetchOpts);
+        calibrateClockFromHeader(res, 0);
+
+        if (res.status === 304) {
+            return { notModified: true, data: null, res };
+        }
 
         if (!res.ok) {
             let detail = '';
@@ -175,15 +435,17 @@
                 detail = errJson && errJson.message ? errJson.message : '';
             } catch (_) {}
             if (res.status === 401) throw new Error('توکن گیت‌هاب نامعتبر یا منقضی شده است (401)');
-            if (res.status === 403) throw new Error('دسترسی گیت‌هاب رد شد؛ مطمئن شو تیک gist را زده‌ای (403)');
+            if (res.status === 403) throw new Error('دسترسی رد شد؛ مطمئن شو تیک gist را زده‌ای (403)');
             if (res.status === 404) throw new Error('فایل همگام‌سازی پیدا نشد (404)');
             throw new Error(`خطای گیت‌هاب (${res.status})${detail ? ': ' + detail : ''}`);
         }
-        return res.json();
+
+        const data = await res.json();
+        return { notModified: false, data, res };
     }
 
     async function findExistingTiloGist(token) {
-        const gists = await ghRequest(token, '/gists?per_page=100');
+        const { data: gists } = await ghFetch(token, '/gists?per_page=100');
         if (!Array.isArray(gists)) return null;
         for (const g of gists) {
             if (g && g.files && g.files[GIST_FILENAME]) return g;
@@ -191,8 +453,28 @@
         return null;
     }
 
-    async function fetchGistPayload(token, gistId) {
-        const gist = await ghRequest(token, `/gists/${encodeURIComponent(gistId)}`);
+    async function fetchRemoteGist(token, gistId, useEtag) {
+        const headers = {};
+        if (useEtag && state.etag) headers['If-None-Match'] = state.etag;
+
+        let out;
+        try {
+            out = await ghFetch(token, `/gists/${encodeURIComponent(gistId)}`, { headers });
+        } catch (err) {
+            if (useEtag && state.etag && !String(err.message || '').includes('401') && !String(err.message || '').includes('403') && !String(err.message || '').includes('404')) {
+                state.etag = '';
+                out = await ghFetch(token, `/gists/${encodeURIComponent(gistId)}`);
+            } else {
+                throw err;
+            }
+        }
+
+        if (out.notModified) return { notModified: true, payload: null };
+
+        const newEtag = out.res && out.res.headers && out.res.headers.get('etag');
+        if (newEtag) state.etag = newEtag;
+
+        const gist = out.data;
         const file = gist && gist.files && gist.files[GIST_FILENAME];
         if (!file) throw new Error('فایل همگام‌سازی داخل Gist پیدا نشد');
 
@@ -202,17 +484,9 @@
             if (!rawRes.ok) throw new Error('خطا در دریافت محتوای کامل فایل ابر');
             content = await rawRes.text();
         }
-
-        let parsed = null;
-        try { parsed = JSON.parse(content); } catch (_) { parsed = null; }
-        if (!parsed || typeof parsed !== 'object' || !parsed.data || typeof parsed.data !== 'object') {
-            return { updatedAt: 0, deviceId: '', data: {} };
-        }
-        return {
-            updatedAt: Number(parsed.updatedAt) || 0,
-            deviceId: String(parsed.deviceId || ''),
-            data: parsed.data
-        };
+        const payload = parseRemotePayload(content);
+        calibrateClockFromHeader(out.res, payload.updatedAt);
+        return { notModified: false, payload };
     }
 
     async function createTiloGist(token, payload) {
@@ -221,29 +495,131 @@
             public: false,
             files: { [GIST_FILENAME]: { content: JSON.stringify(payload, null, 2) } }
         });
-        return ghRequest(token, '/gists', { method: 'POST', body });
+        const out = await ghFetch(token, '/gists', { method: 'POST', body });
+        const et = out.res && out.res.headers && out.res.headers.get('etag');
+        if (et) state.etag = et;
+        return out.data;
     }
 
-    async function updateTiloGist(token, gistId, payload) {
+    async function updateTiloGist(token, gistId, payload, keepalive = false) {
         const body = JSON.stringify({
             description: GIST_DESCRIPTION,
             files: { [GIST_FILENAME]: { content: JSON.stringify(payload, null, 2) } }
         });
-        return ghRequest(token, `/gists/${encodeURIComponent(gistId)}`, { method: 'PATCH', body });
+        const out = await ghFetch(token, `/gists/${encodeURIComponent(gistId)}`, {
+            method: 'PATCH', body, keepalive
+        });
+        const et = out.res && out.res.headers && out.res.headers.get('etag');
+        if (et) state.etag = et;
+        return out.data;
+    }
+
+    /* ==================== Smart Per-Key Merge (Anti-Zombie Timer!) ==================== */
+
+    function decideKeyWinner(localEntry, remoteEntry) {
+        if (!remoteEntry) return 'local';
+        if (!localEntry) return 'remote';
+
+        if (localEntry.del === remoteEntry.del && (localEntry.del || localEntry.v === remoteEntry.v)) {
+            return (remoteEntry.uAt >= localEntry.uAt) ? 'same-remote' : 'same-local';
+        }
+
+        const lU = Number(localEntry.uAt) || 0;
+        const rU = Number(remoteEntry.uAt) || 0;
+        if (rU !== lU) {
+            return rU > lU ? 'remote' : 'local';
+        }
+
+        const lT = Number(localEntry.t) || 0;
+        const rT = Number(remoteEntry.t) || 0;
+        if (rT !== lT) {
+            return rT > lT ? 'remote' : 'local';
+        }
+        return 'remote';
+    }
+
+    function applyMergedToLocal(mergedKeysMap, meta) {
+        const changedKeys = [];
+        const current = collectLocalData();
+
+        state.applyingRemote = true;
+        try {
+            Object.keys(mergedKeysMap).forEach(k => {
+                if (isExcludedKey(k)) return;
+                const entry = mergedKeysMap[k];
+                const hasNow = Object.prototype.hasOwnProperty.call(current, k);
+                const oldVal = hasNow ? current[k] : null;
+
+                if (entry.del) {
+                    if (hasNow) {
+                        rawRemove(k);
+                        changedKeys.push({ key: k, oldValue: oldVal, newValue: null, fromRemote: entry.d !== meta.deviceId });
+                    }
+                    if (entry.d !== meta.deviceId) {
+                        state.remoteProtectedKeys[k] = entry.uAt || entry.t || Date.now();
+                    }
+                } else {
+                    const newVal = String(entry.v ?? '');
+                    if (!hasNow || oldVal !== newVal) {
+                        rawSet(k, newVal);
+                        changedKeys.push({ key: k, oldValue: oldVal, newValue: newVal, fromRemote: entry.d !== meta.deviceId });
+                    }
+                    if (entry.d !== meta.deviceId) {
+                        state.remoteProtectedKeys[k] = entry.uAt || entry.t || Date.now();
+                    }
+                }
+            });
+        } finally {
+            state.applyingRemote = false;
+        }
+        return changedKeys;
+    }
+
+    function dispatchChangeNotificationsAndReload(changedKeys, allowAutoReload) {
+        if (!changedKeys || !changedKeys.length) return;
+
+        changedKeys.forEach(ch => {
+            try {
+                window.dispatchEvent(new StorageEvent('storage', {
+                    key: ch.key,
+                    oldValue: ch.oldValue,
+                    newValue: ch.newValue,
+                    storageArea: window.localStorage,
+                    url: window.location.href
+                }));
+            } catch (_) {}
+        });
+        try {
+            window.dispatchEvent(new CustomEvent('tilo:sync-applied', { detail: { keys: changedKeys.map(x => x.key) } }));
+            window.dispatchEvent(new CustomEvent('tilo:planner-updated'));
+            if (window.tiloMartellPlanner && typeof window.tiloMartellPlanner.refresh === 'function') {
+                window.tiloMartellPlanner.refresh();
+            }
+        } catch (_) {}
+
+        const cfg = loadCfg();
+        const activeEl = document.activeElement;
+        const activeTag = activeEl && activeEl.tagName;
+        const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT' || (activeEl && activeEl.isContentEditable);
+        const hasOpenModal = state.isOpen || document.body.classList.contains('thb-open') || document.body.classList.contains('tltb-planner-open');
+
+        if (allowAutoReload && cfg.autoReload && !isTyping && !hasOpenModal) {
+            const lastReload = Number(window.sessionStorage.getItem(RELOAD_GUARD_KEY) || '0');
+            if (Date.now() - lastReload > 4000) {
+                try { window.sessionStorage.setItem(RELOAD_GUARD_KEY, String(Date.now())); } catch (_) {}
+                state.reloading = true;
+                setTimeout(() => { state.reloading = false; }, 3000);
+                window.location.reload();
+                return;
+            }
+        }
+
+        state.needsReloadBanner = true;
+        renderReloadBanner();
+        if (state.isOpen) renderModalBody();
     }
 
     /* ==================== Core Sync Engine ==================== */
-
-    const state = {
-        isOpen: false,
-        syncing: false,
-        statusKind: 'idle',
-        statusText: 'اتصال ابر',
-        lastError: '',
-        pushTimer: null,
-        applyingRemote: false,
-        needsReloadHint: false
-    };
 
     function setStatus(kind, text, errMsg = '') {
         state.statusKind = kind;
@@ -253,96 +629,23 @@
         if (state.isOpen) renderModalBody();
     }
 
-    function applyDataToLocalStorage(newDataObj) {
-        const current = collectLocalData();
-        const beforeHash = getLocalDataHash(current);
-        const cleanRemote = {};
-
-        Object.keys(newDataObj || {}).forEach(k => {
-            if (!isExcludedKey(k) && newDataObj[k] !== null && newDataObj[k] !== undefined) {
-                cleanRemote[k] = String(newDataObj[k]);
-            }
-        });
-
-        const afterHash = getLocalDataHash(cleanRemote);
-        if (beforeHash === afterHash) return false;
-
-        state.applyingRemote = true;
-        try {
-            Object.keys(current).forEach(k => {
-                if (!(k in cleanRemote) && !isExcludedKey(k)) rawRemove(k);
-            });
-            Object.keys(cleanRemote).forEach(k => rawSet(k, cleanRemote[k]));
-        } finally {
-            state.applyingRemote = false;
-        }
-        return true;
-    }
-
-    function notifyAppAfterPull(allowAutoReload) {
-        try {
-            window.dispatchEvent(new CustomEvent('tilo:sync-applied'));
-            window.dispatchEvent(new CustomEvent('tilo:planner-updated'));
-            if (window.tiloMartellPlanner && typeof window.tiloMartellPlanner.refresh === 'function') {
-                window.tiloMartellPlanner.refresh();
-            }
-        } catch (_) {}
-
-        const activeTag = document.activeElement && document.activeElement.tagName;
-        const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
-        const hasOpenModal = document.body.classList.contains('thb-open') || document.body.classList.contains('tltb-planner-open');
-
-        if (allowAutoReload && !isTyping && !hasOpenModal) {
-            const lastReload = Number(window.sessionStorage.getItem(RELOAD_GUARD_KEY) || '0');
-            if (Date.now() - lastReload > 6000) {
-                try { window.sessionStorage.setItem(RELOAD_GUARD_KEY, String(Date.now())); } catch (_) {}
-                window.location.reload();
-                return;
-            }
-        }
-        state.needsReloadHint = true;
-        if (state.isOpen) renderModalBody();
-    }
-
-    function mergeDataSmart(localData, remoteData, localUpdatedAt, remoteUpdatedAt) {
-        const merged = Object.assign({}, remoteData);
-        const allKeys = new Set([...Object.keys(localData), ...Object.keys(remoteData)]);
-
-        allKeys.forEach(k => {
-            if (isExcludedKey(k)) return;
-            const hasL = Object.prototype.hasOwnProperty.call(localData, k);
-            const hasR = Object.prototype.hasOwnProperty.call(remoteData, k);
-
-            if (hasL && !hasR) {
-                if (localUpdatedAt >= remoteUpdatedAt) merged[k] = localData[k];
-            } else if (!hasL && hasR) {
-                merged[k] = remoteData[k];
-            } else if (hasL && hasR && localData[k] !== remoteData[k]) {
-                const lInner = extractInnerUpdatedAt(localData[k]);
-                const rInner = extractInnerUpdatedAt(remoteData[k]);
-                if (lInner && rInner) merged[k] = lInner >= rInner ? localData[k] : remoteData[k];
-                else merged[k] = localUpdatedAt >= remoteUpdatedAt ? localData[k] : remoteData[k];
-            }
-        });
-        return merged;
-    }
-
     async function ensureGistConnected(cfg) {
         if (!cfg.token) throw new Error('ابتدا توکن گیت‌هاب را وارد کن');
 
         if (!cfg.username) {
-            const user = await ghRequest(cfg.token, '/user');
+            const { data: user } = await ghFetch(cfg.token, '/user');
             cfg.username = (user && user.login) ? user.login : '';
             saveCfg(cfg);
         }
 
         if (cfg.gistId) {
             try {
-                await ghRequest(cfg.token, `/gists/${encodeURIComponent(cfg.gistId)}`);
+                await ghFetch(cfg.token, `/gists/${encodeURIComponent(cfg.gistId)}`);
                 return cfg;
             } catch (e) {
                 if (!String(e.message || '').includes('404')) throw e;
                 cfg.gistId = '';
+                state.etag = '';
             }
         }
 
@@ -353,147 +656,190 @@
             return cfg;
         }
 
-        const meta = loadMeta();
+        const meta = reconcileUntrackedLocalKeys();
         const localData = collectLocalData();
-        const now = Date.now();
-        const created = await createTiloGist(cfg.token, {
-            version: 1, updatedAt: now, deviceId: meta.deviceId, data: localData
+        const now = syncedNow(0);
+        Object.keys(localData).forEach(k => {
+            meta.keys[k] = {
+                t: now, uAt: now, d: meta.deviceId, del: false,
+                h: hashString(localData[k]), dirty: false, dirtyUser: false
+            };
         });
+        const payload = buildV2Payload(meta, localData, null);
+        const created = await createTiloGist(cfg.token, payload);
         cfg.gistId = created.id;
         saveCfg(cfg);
 
-        meta.localUpdatedAt = now;
-        meta.lastSyncedRemoteAt = now;
-        meta.lastSyncedHash = getLocalDataHash(localData);
-        meta.lastSyncLabel = formatTehranTime(now);
+        meta.hasSyncedOnce = true;
+        meta.lastSyncedRemoteAt = payload.updatedAt;
+        meta.lastSyncLabel = formatTehranTime(Date.now());
+        meta.lastWriterLabel = 'این دستگاه';
         saveMeta(meta);
         return cfg;
     }
 
-    async function syncNow(mode = 'smart', allowAutoReload = true) {
+    async function syncNow(mode = 'smart', allowAutoReload = true, opts = {}) {
         const cfg = loadCfg();
         if (!cfg.token) { setStatus('idle', 'اتصال ابر'); return false; }
         if (!navigator.onLine) { setStatus('offline', 'آفلاین'); return false; }
-        if (state.syncing) return false;
+        if (state.syncing) {
+            state.queuedSync = true;
+            return false;
+        }
 
         state.syncing = true;
-        setStatus('syncing', 'در حال همگام‌سازی...');
+        const isSilentPoll = Boolean(opts.silentPoll);
+        if (!isSilentPoll) setStatus('syncing', 'همگام‌سازی...');
 
         try {
             await ensureGistConnected(cfg);
-            const meta = loadMeta();
+            const meta = reconcileUntrackedLocalKeys();
             const localData = collectLocalData();
-            const localHash = getLocalDataHash(localData);
-            const localChangedSinceSync = Boolean(meta.lastSyncedHash && localHash !== meta.lastSyncedHash);
+
+            const dirtyKeys = Object.keys(meta.keys).filter(k => meta.keys[k] && meta.keys[k].dirty);
+            const hasDirty = dirtyKeys.length > 0;
 
             if (mode === 'push') {
-                const now = Date.now();
-                await updateTiloGist(cfg.token, cfg.gistId, {
-                    version: 1, updatedAt: now, deviceId: meta.deviceId, data: localData
+                const now = syncedNow(0);
+                const forcedKeys = {};
+                Object.keys(localData).forEach(k => {
+                    forcedKeys[k] = { v: localData[k], t: now, uAt: now, d: meta.deviceId, del: false };
+                    meta.keys[k] = { t: now, uAt: now, d: meta.deviceId, del: false, h: hashString(localData[k]), dirty: false, dirtyUser: false };
                 });
-                meta.localUpdatedAt = now;
-                meta.lastSyncedRemoteAt = now;
-                meta.lastSyncedHash = localHash;
-                meta.lastSyncLabel = formatTehranTime(now);
+                Object.keys(meta.keys).forEach(k => {
+                    if (!(k in localData) && meta.keys[k]) {
+                        forcedKeys[k] = { v: null, t: now, uAt: now, d: meta.deviceId, del: true };
+                        meta.keys[k] = { t: now, uAt: now, d: meta.deviceId, del: true, h: '', dirty: false, dirtyUser: false };
+                    }
+                });
+                const payload = buildV2Payload(meta, localData, forcedKeys);
+                await updateTiloGist(cfg.token, cfg.gistId, payload);
+                meta.hasSyncedOnce = true;
+                meta.lastSyncedRemoteAt = payload.updatedAt;
+                meta.lastSyncLabel = formatTehranTime(Date.now());
+                meta.lastWriterLabel = 'این دستگاه';
                 saveMeta(meta);
                 setStatus('synced', 'همگام ✓');
                 return true;
             }
 
-            const remote = await fetchGistPayload(cfg.token, cfg.gistId);
-            const remoteHash = getLocalDataHash(remote.data);
-            const remoteKeysCount = Object.keys(remote.data || {}).length;
-            const localKeysCount = Object.keys(localData || {}).length;
+            const useEtag = isSilentPoll && !hasDirty && mode === 'smart';
+            const fetched = await fetchRemoteGist(cfg.token, cfg.gistId, useEtag);
+            if (fetched.notModified) {
+                setStatus('synced', 'همگام ✓');
+                return true;
+            }
+
+            const remote = fetched.payload;
+            const remoteKeys = remote.keys || {};
 
             if (mode === 'pull') {
-                const changed = applyDataToLocalStorage(remote.data);
-                const ts = remote.updatedAt || Date.now();
-                meta.localUpdatedAt = ts;
-                meta.lastSyncedRemoteAt = ts;
-                meta.lastSyncedHash = remoteHash;
+                const fullRemoteMap = Object.assign({}, remoteKeys);
+                Object.keys(localData).forEach(k => {
+                    if (!(k in fullRemoteMap)) {
+                        fullRemoteMap[k] = { v: null, t: remote.updatedAt || Date.now(), uAt: remote.updatedAt || Date.now(), d: remote.lastWriterDevice || 'remote', del: true };
+                    }
+                });
+                const changed = applyMergedToLocal(fullRemoteMap, meta);
+                meta.keys = {};
+                Object.keys(fullRemoteMap).forEach(k => {
+                    const e = fullRemoteMap[k];
+                    meta.keys[k] = { t: e.t, uAt: e.uAt, d: e.d, del: e.del, h: e.del ? '' : hashString(e.v), dirty: false, dirtyUser: false };
+                });
+                meta.hasSyncedOnce = true;
+                meta.lastSyncedRemoteAt = Math.max(meta.lastSyncedRemoteAt, remote.updatedAt);
                 meta.lastSyncLabel = formatTehranTime(Date.now());
+                meta.lastWriterLabel = remote.lastWriterDevice === meta.deviceId ? 'این دستگاه' : 'دستگاه دیگر';
                 saveMeta(meta);
                 setStatus('synced', 'دریافت شد ✓');
-                if (changed) notifyAppAfterPull(allowAutoReload);
+                if (changed.length) dispatchChangeNotificationsAndReload(changed, allowAutoReload);
                 return true;
             }
 
-            if (localHash === remoteHash) {
-                meta.lastSyncedRemoteAt = Math.max(meta.lastSyncedRemoteAt, remote.updatedAt);
-                meta.lastSyncedHash = localHash;
-                meta.lastSyncLabel = formatTehranTime(Date.now());
-                saveMeta(meta);
-                setStatus('synced', 'همگام ✓');
-                return true;
-            }
+            const allKeys = new Set([
+                ...Object.keys(localData),
+                ...Object.keys(meta.keys || {}),
+                ...Object.keys(remoteKeys)
+            ]);
 
-            const remoteIsNewer = remote.updatedAt > meta.lastSyncedRemoteAt;
-            const isFirstConnectOnThisDevice = !meta.lastSyncedHash;
+            const mergedMap = {};
+            let needPushToRemote = false;
 
-            if (isFirstConnectOnThisDevice && remoteKeysCount > 0) {
-                const finalData = localKeysCount === 0
-                    ? remote.data
-                    : mergeDataSmart(localData, remote.data, meta.localUpdatedAt, remote.updatedAt);
-                const finalHash = getLocalDataHash(finalData);
-                const changedLocal = applyDataToLocalStorage(finalData);
+            allKeys.forEach(k => {
+                if (isExcludedKey(k)) return;
+                const hasL = Object.prototype.hasOwnProperty.call(localData, k);
+                const lm = meta.keys && meta.keys[k];
+                const rm = remoteKeys[k] || null;
 
-                let finalTs = remote.updatedAt || Date.now();
-                if (finalHash !== remoteHash) {
-                    finalTs = Date.now();
-                    await updateTiloGist(cfg.token, cfg.gistId, {
-                        version: 1, updatedAt: finalTs, deviceId: meta.deviceId, data: finalData
-                    });
+                let localEntry = null;
+                if (hasL) {
+                    localEntry = {
+                        v: localData[k],
+                        t: (lm && lm.t) || 1,
+                        uAt: (lm && lm.uAt) || 0,
+                        d: (lm && lm.d) || meta.deviceId,
+                        del: false
+                    };
+                } else if (lm && lm.del) {
+                    localEntry = {
+                        v: null,
+                        t: lm.t || 1,
+                        uAt: lm.uAt || lm.t || 1,
+                        d: lm.d || meta.deviceId,
+                        del: true
+                    };
                 }
-                meta.localUpdatedAt = finalTs;
-                meta.lastSyncedRemoteAt = finalTs;
-                meta.lastSyncedHash = finalHash;
-                meta.lastSyncLabel = formatTehranTime(Date.now());
-                saveMeta(meta);
-                setStatus('synced', 'همگام ✓');
-                if (changedLocal) notifyAppAfterPull(allowAutoReload);
-                return true;
-            }
 
-            if (remoteIsNewer && !localChangedSinceSync) {
-                const changed = applyDataToLocalStorage(remote.data);
-                meta.localUpdatedAt = remote.updatedAt;
-                meta.lastSyncedRemoteAt = remote.updatedAt;
-                meta.lastSyncedHash = remoteHash;
-                meta.lastSyncLabel = formatTehranTime(Date.now());
-                saveMeta(meta);
-                setStatus('synced', 'همگام ✓');
-                if (changed) notifyAppAfterPull(allowAutoReload);
-                return true;
-            }
+                if (!meta.hasSyncedOnce && rm) {
+                    mergedMap[k] = rm;
+                    return;
+                }
 
-            if (!remoteIsNewer && (localChangedSinceSync || localKeysCount > 0)) {
-                const now = Date.now();
-                await updateTiloGist(cfg.token, cfg.gistId, {
-                    version: 1, updatedAt: now, deviceId: meta.deviceId, data: localData
-                });
-                meta.localUpdatedAt = now;
-                meta.lastSyncedRemoteAt = now;
-                meta.lastSyncedHash = localHash;
-                meta.lastSyncLabel = formatTehranTime(Date.now());
-                saveMeta(meta);
-                setStatus('synced', 'همگام ✓');
-                return true;
-            }
-
-            const merged = mergeDataSmart(localData, remote.data, meta.localUpdatedAt || Date.now(), remote.updatedAt);
-            const mergedHash = getLocalDataHash(merged);
-            const now = Date.now();
-            const changedLocal = applyDataToLocalStorage(merged);
-            await updateTiloGist(cfg.token, cfg.gistId, {
-                version: 1, updatedAt: now, deviceId: meta.deviceId, data: merged
+                const winner = decideKeyWinner(localEntry, rm);
+                if (winner === 'local') {
+                    mergedMap[k] = localEntry;
+                    if (!rm || rm.del !== localEntry.del || (!localEntry.del && rm.v !== localEntry.v)) {
+                        needPushToRemote = true;
+                    }
+                } else if (winner === 'remote') {
+                    mergedMap[k] = rm;
+                } else if (winner === 'same-remote') {
+                    mergedMap[k] = rm;
+                } else {
+                    mergedMap[k] = localEntry;
+                }
             });
-            meta.localUpdatedAt = now;
-            meta.lastSyncedRemoteAt = now;
-            meta.lastSyncedHash = mergedHash;
+
+            const localChanges = applyMergedToLocal(mergedMap, meta);
+
+            let finalRemoteTs = Math.max(meta.lastSyncedRemoteAt, remote.updatedAt);
+            if (needPushToRemote) {
+                const payload = buildV2Payload(meta, collectLocalData(), mergedMap);
+                await updateTiloGist(cfg.token, cfg.gistId, payload);
+                finalRemoteTs = payload.updatedAt;
+                meta.lastWriterLabel = 'این دستگاه';
+            } else if (localChanges.length) {
+                meta.lastWriterLabel = 'دستگاه دیگر';
+            }
+
+            meta.keys = {};
+            Object.keys(mergedMap).forEach(k => {
+                const e = mergedMap[k];
+                meta.keys[k] = {
+                    t: e.t, uAt: e.uAt, d: e.d, del: e.del,
+                    h: e.del ? '' : hashString(e.v), dirty: false, dirtyUser: false
+                };
+            });
+            meta.hasSyncedOnce = true;
+            meta.lastSyncedRemoteAt = finalRemoteTs;
             meta.lastSyncLabel = formatTehranTime(Date.now());
             saveMeta(meta);
+
             setStatus('synced', 'همگام ✓');
-            if (changedLocal) notifyAppAfterPull(allowAutoReload);
+
+            if (localChanges.length) {
+                dispatchChangeNotificationsAndReload(localChanges, allowAutoReload);
+            }
             return true;
         } catch (err) {
             console.warn('[tilo-sync]', err);
@@ -501,44 +847,116 @@
             return false;
         } finally {
             state.syncing = false;
+            if (state.queuedSync) {
+                state.queuedSync = false;
+                setTimeout(() => syncNow('smart', true), 400);
+            }
         }
     }
 
-    function scheduleAutoPush() {
+    function scheduleAutoPush(isUserAct) {
         const cfg = loadCfg();
         if (!cfg.token || !cfg.autoSync) return;
-        const meta = loadMeta();
-        meta.localUpdatedAt = Date.now();
-        saveMeta(meta);
 
-        if (state.statusKind !== 'syncing') setStatus('pending', 'در انتظار ذخیره...');
+        const now = Date.now();
+        if (!isUserAct) {
+            if (now - state.lastPassivePushAt < PASSIVE_PUSH_INTERVAL_MS) return;
+            state.lastPassivePushAt = now;
+            clearTimeout(state.pushTimer);
+            state.pushTimer = setTimeout(() => {
+                state.pushFirstQueuedAt = 0;
+                syncNow('smart', true, { silentPoll: false });
+            }, 3000);
+            return;
+        }
+
+        if (state.statusKind !== 'syncing') setStatus('pending', 'در حال ذخیره...');
+        if (!state.pushFirstQueuedAt) state.pushFirstQueuedAt = now;
+
+        const elapsed = now - state.pushFirstQueuedAt;
+        const waitMs = elapsed >= USER_PUSH_MAX_WAIT_MS ? 100 : USER_PUSH_DEBOUNCE_MS;
+
         clearTimeout(state.pushTimer);
-        state.pushTimer = setTimeout(() => { syncNow('smart', false); }, PUSH_DEBOUNCE_MS);
+        state.pushTimer = setTimeout(() => {
+            state.pushFirstQueuedAt = 0;
+            syncNow('smart', true, { silentPoll: false });
+        }, waitMs);
     }
 
-    /* ==================== LocalStorage Change Watcher ==================== */
+    function flushPendingOnExit() {
+        const cfg = loadCfg();
+        if (!cfg.token || !cfg.gistId || !cfg.autoSync || !navigator.onLine || state.reloading) return;
+        const meta = loadMeta();
+        const hasUserDirty = Object.keys(meta.keys).some(k => meta.keys[k] && meta.keys[k].dirtyUser);
+        if (!hasUserDirty) return;
+
+        try {
+            const payload = buildV2Payload(meta, collectLocalData(), null);
+            updateTiloGist(cfg.token, cfg.gistId, payload, true).catch(() => {});
+        } catch (_) {}
+    }
+
+    /* ==================== LocalStorage Hook (No-Op Filter + Anti-Clobber) ==================== */
 
     function installStorageHook() {
         Storage.prototype.setItem = function (key, value) {
-            const res = nativeSetItem.apply(this, arguments);
-            if (this === window.localStorage && !state.applyingRemote && !isExcludedKey(key)) scheduleAutoPush();
-            return res;
+            if (this === window.localStorage && !isExcludedKey(key)) {
+                if (state.reloading && !state.applyingRemote) return;
+                const strVal = String(value);
+                const oldVal = rawGet(key);
+                const res = nativeSetItem.apply(this, arguments);
+
+                if (!state.applyingRemote) {
+                    if (oldVal === strVal) return res;
+
+                    const isUserAct = isRecentUserGesture();
+                    if (!isUserAct && state.remoteProtectedKeys[key]) return res;
+                    if (isUserAct && state.remoteProtectedKeys[key]) delete state.remoteProtectedKeys[key];
+
+                    recordLocalKeyChange(key, strVal, false, isUserAct);
+                    scheduleAutoPush(isUserAct);
+                }
+                return res;
+            }
+            return nativeSetItem.apply(this, arguments);
         };
+
         Storage.prototype.removeItem = function (key) {
-            const res = nativeRemoveItem.apply(this, arguments);
-            if (this === window.localStorage && !state.applyingRemote && !isExcludedKey(key)) scheduleAutoPush();
-            return res;
+            if (this === window.localStorage && !isExcludedKey(key)) {
+                if (state.reloading && !state.applyingRemote) return;
+                const hadKey = rawGet(key) !== null;
+                const res = nativeRemoveItem.apply(this, arguments);
+
+                if (!state.applyingRemote && hadKey) {
+                    const isUserAct = isRecentUserGesture();
+                    if (!isUserAct && state.remoteProtectedKeys[key]) return res;
+                    if (isUserAct && state.remoteProtectedKeys[key]) delete state.remoteProtectedKeys[key];
+
+                    recordLocalKeyChange(key, null, true, isUserAct);
+                    scheduleAutoPush(isUserAct);
+                }
+                return res;
+            }
+            return nativeRemoveItem.apply(this, arguments);
         };
+
         Storage.prototype.clear = function () {
-            const savedCfg = rawGet(CFG_KEY);
-            const savedMeta = rawGet(META_KEY);
-            const res = nativeClear.apply(this, arguments);
             if (this === window.localStorage) {
+                if (state.reloading && !state.applyingRemote) return;
+                const prevKeys = Object.keys(collectLocalData());
+                const savedCfg = rawGet(CFG_KEY);
+                const savedMeta = rawGet(META_KEY);
+                const res = nativeClear.apply(this, arguments);
                 if (savedCfg !== null) rawSet(CFG_KEY, savedCfg);
                 if (savedMeta !== null) rawSet(META_KEY, savedMeta);
-                if (!state.applyingRemote) scheduleAutoPush();
+                if (!state.applyingRemote && prevKeys.length) {
+                    const isUserAct = isRecentUserGesture();
+                    prevKeys.forEach(k => recordLocalKeyChange(k, null, true, isUserAct));
+                    scheduleAutoPush(isUserAct);
+                }
+                return res;
             }
-            return res;
+            return nativeClear.apply(this, arguments);
         };
     }
 
@@ -592,7 +1010,7 @@
         unlockBodyScroll();
     }
 
-    /* ==================== Styles ==================== */
+    /* ==================== Styles & UI ==================== */
 
     function injectStyles() {
         if (document.getElementById('tsync-css')) return;
@@ -628,14 +1046,37 @@
             #tsync-pill[data-kind="syncing"] .ts-dot,
             #tsync-pill[data-kind="pending"] .ts-dot { background: #D99158; }
             #tsync-pill[data-kind="error"] .ts-dot { background: #ff6b6e; }
-            body.tilo-theme-day #tsync-pill {
-                background: var(--t-card, #FFFEFB);
-                color: var(--t-text, #223027);
-                border-color: var(--t-border, #D4DDD5);
-            }
+            body.tilo-theme-day #tsync-pill { background: var(--t-card, #FFFEFB); color: var(--t-text, #223027); border-color: var(--t-border, #D4DDD5); }
             body.thb-open #tsync-pill,
             body.tltb-planner-open #tsync-pill,
             body.tsync-open #tsync-pill { display: none !important; pointer-events: none !important; }
+
+            #tsync-banner {
+                position: fixed;
+                bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+                left: 50%;
+                transform: translateX(-50%);
+                z-index: 2147483075;
+                background: #1B2520;
+                color: #E9EFEB;
+                border: 1px solid #5F987C;
+                border-radius: 12px;
+                padding: 8px 12px;
+                font-family: Vazirmatn, Tahoma, system-ui, sans-serif;
+                font-size: 12px;
+                font-weight: 700;
+                direction: rtl;
+                display: none;
+                align-items: center;
+                gap: 10px;
+                box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+                max-width: 92vw;
+            }
+            #tsync-banner.is-show { display: flex; }
+            #tsync-banner button {
+                border: none; background: #35634E; color: #fff; border-radius: 8px;
+                padding: 5px 10px; font-family: inherit; font-size: 11.5px; font-weight: 800; cursor: pointer;
+            }
 
             #tsync-overlay {
                 --sy-bg: var(--t-bg, #111916);
@@ -717,12 +1158,10 @@
             .tsync-stat span { display: block; font-size: 11px; color: var(--sy-muted); }
             .tsync-stat strong { display: block; font-size: 12.5px; margin-top: 2px; color: var(--sy-text); }
             .tsync-steps { margin: 4px 0 0; padding-right: 17px; font-size: 12px; color: var(--sy-muted); line-height: 1.75; }
-            @media print { #tsync-pill, #tsync-overlay { display: none !important; } }
+            @media print { #tsync-pill, #tsync-overlay, #tsync-banner { display: none !important; } }
         `;
         document.head.appendChild(style);
     }
-
-    /* ==================== UI Rendering ==================== */
 
     function updateBadgeUI() {
         const pill = document.getElementById('tsync-pill');
@@ -730,6 +1169,25 @@
         pill.setAttribute('data-kind', state.statusKind);
         const lbl = pill.querySelector('.ts-txt');
         if (lbl) lbl.textContent = state.statusText;
+    }
+
+    function renderReloadBanner() {
+        if (!document.body) return;
+        let b = document.getElementById('tsync-banner');
+        if (!b) {
+            b = document.createElement('div');
+            b.id = 'tsync-banner';
+            b.setAttribute('role', 'status');
+            b.innerHTML = '<span>تغییر جدید از دستگاه دیگر دریافت شد</span><button type="button" id="tsync-banner-btn">اعمال و تازه‌سازی</button>';
+            b.addEventListener('click', e => {
+                if (e.target && e.target.id === 'tsync-banner-btn') {
+                    state.reloading = true;
+                    window.location.reload();
+                }
+            });
+            document.body.appendChild(b);
+        }
+        b.classList.toggle('is-show', Boolean(state.needsReloadBanner));
     }
 
     function ensurePill() {
@@ -759,7 +1217,7 @@
         ov.innerHTML = `
             <div class="tsync-panel">
                 <header class="tsync-head">
-                    <h3>${ICONS.cloud}<span>همگام‌سازی خودکار (گیت‌هاب)</span></h3>
+                    <h3>${ICONS.cloud}<span>همگام‌سازی خودکار v2 (گیت‌هاب)</span></h3>
                     <button type="button" class="tsync-x" data-ts-act="close" aria-label="بستن">${ICONS.close}</button>
                 </header>
                 <div class="tsync-body" id="tsync-body"></div>
@@ -779,10 +1237,10 @@
         const busy = state.syncing ? 'disabled' : '';
 
         const errHtml = state.lastError ? `<div class="tsync-err">${escapeHtml(state.lastError)}</div>` : '';
-        const reloadHtml = state.needsReloadHint
+        const reloadHtml = state.needsReloadBanner
             ? `<div class="tsync-box" style="border-color:var(--sy-accent);">
-                اطلاعات جدید از دستگاه دیگر دریافت شد. برای دیدن تغییرات در همه بخش‌ها صفحه را تازه‌سازی کن:
-                <div style="margin-top:8px;"><button type="button" class="tsync-btn is-primary" data-ts-act="reload">تازه‌سازی صفحه</button></div>
+                تغییر جدیدی از دستگاه دیگر دریافت شده است. برای اعمال کامل روی تایمر و بخش‌های باز:
+                <div style="margin-top:8px;"><button type="button" class="tsync-btn is-primary" data-ts-act="reload">اعمال و تازه‌سازی صفحه</button></div>
                </div>`
             : '';
 
@@ -790,15 +1248,14 @@
             body.innerHTML = `
                 ${errHtml}
                 <div class="tsync-box">
-                    <strong>فقط یک بار روی گوشی و لپ‌تاپ انجام بده:</strong>
+                    <strong>فقط یک بار روی گوشی و لپ‌تاپ وارد کن:</strong>
                     <ol class="tsync-steps">
-                        <li>در گیت‌هاب برو به: <b>Settings ← Developer settings ← Personal access tokens ← Tokens (classic)</b></li>
-                        <li>روی <b>Generate new token (classic)</b> بزن، فقط تیک گزینه <b>gist</b> را بزن و توکن را بساز.</li>
-                        <li>همان توکن را یک بار اینجا روی لپ‌تاپ و یک بار روی گوشی وارد کن؛ از آن به بعد همه چیز خودکار سینک می‌شود.</li>
+                        <li>از صفحه <b>github.com/settings/tokens/new</b> یک توکن Classic بساز و <b>فقط تیک gist</b> را بزن.</li>
+                        <li>همان توکن (<code>ghp_...</code>) را اینجا وارد کن.</li>
                     </ol>
                 </div>
                 <div>
-                    <label class="tsync-label" for="tsync-token-in">توکن شخصی گیت‌هاب (فقط با دسترسی gist)</label>
+                    <label class="tsync-label" for="tsync-token-in">توکن شخصی گیت‌هاب (فقط دسترسی gist)</label>
                     <input type="password" id="tsync-token-in" class="tsync-input" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx" autocomplete="off" />
                 </div>
                 <button type="button" class="tsync-btn is-primary" data-ts-act="connect" ${busy}>${ICONS.check}<span>اتصال و همگام‌سازی خودکار</span></button>
@@ -811,10 +1268,10 @@
                     <div class="tsync-stat"><span>حساب متصل</span><strong>${escapeHtml(cfg.username || 'GitHub')}</strong></div>
                     <div class="tsync-stat"><span>وضعیت فعلی</span><strong>${escapeHtml(state.statusText)}</strong></div>
                     <div class="tsync-stat"><span>آخرین همگام‌سازی</span><strong>${escapeHtml(meta.lastSyncLabel || '—')}</strong></div>
-                    <div class="tsync-stat"><span>بخش‌های ذخیره‌شده</span><strong>${localCount} کلید</strong></div>
+                    <div class="tsync-stat"><span>آخرین منبع تغییر</span><strong>${escapeHtml(meta.lastWriterLabel || `${localCount} کلید`)}</strong></div>
                 </div>
                 <div class="tsync-box" style="font-size:12px;color:var(--sy-muted);">
-                    هر تغییری در عادت‌ها، برنامه‌ریزی، یادداشت‌ها یا تنظیمات بدهی، حدود ۲ ثانیه بعد به‌صورت خودکار در فایل خصوصی (Private Gist) گیت‌هاب ذخیره می‌شود و روی دستگاه دیگرت هم خودکار بالا می‌آید.
+                    هر اقدام واقعی تو در کمتر از ۲ ثانیه ذخیره می‌شود و دستگاه دیگر هر ۱۰ ثانیه بررسی کرده و تغییرات (مثل بستن تایمر) را خودکار اعمال می‌کند بدون اینکه تیک پس‌زمینه داده جدید را برگرداند.
                 </div>
                 <button type="button" class="tsync-btn is-primary" data-ts-act="sync-smart" ${busy}>${ICONS.sync}<span>همگام‌سازی هوشمند الان</span></button>
                 <div class="tsync-btn-row">
@@ -839,6 +1296,7 @@
         if (act === 'close') {
             close();
         } else if (act === 'reload') {
+            state.reloading = true;
             window.location.reload();
         } else if (act === 'connect') {
             const inp = document.getElementById('tsync-token-in');
@@ -847,24 +1305,35 @@
                 setStatus('error', 'خطا', 'لطفاً توکن معتبر گیت‌هاب را وارد کن');
                 return;
             }
-            saveCfg({ token, gistId: '', username: '', autoSync: true });
+            state.etag = '';
+            saveCfg({ token, gistId: '', username: '', autoSync: true, autoReload: true });
             const ok = await syncNow('smart', true);
             if (!ok && (state.lastError.includes('401') || state.lastError.includes('403'))) {
-                saveCfg({ token: '', gistId: '', username: '', autoSync: true });
+                saveCfg({ token: '', gistId: '', username: '', autoSync: true, autoReload: true });
                 renderModalBody();
             }
         } else if (act === 'sync-smart') {
+            state.etag = '';
             await syncNow('smart', true);
         } else if (act === 'sync-push') {
-            if (window.confirm('اطلاعات فعلی همین دستگاه جایگزین نسخه ابری شود؟')) await syncNow('push', false);
+            if (window.confirm('اطلاعات فعلی همین دستگاه جایگزین نسخه ابری شود؟')) {
+                state.etag = '';
+                await syncNow('push', false);
+            }
         } else if (act === 'sync-pull') {
-            if (window.confirm('آخرین نسخه ابری جایگزین اطلاعات فعلی این دستگاه شود؟')) await syncNow('pull', true);
+            if (window.confirm('آخرین نسخه ابری جایگزین اطلاعات فعلی این دستگاه شود؟')) {
+                state.etag = '';
+                await syncNow('pull', true);
+            }
         } else if (act === 'disconnect') {
             if (window.confirm('اتصال این دستگاه قطع شود؟ (اطلاعاتت پاک نمی‌شود)')) {
                 clearTimeout(state.pushTimer);
-                saveCfg({ token: '', gistId: '', username: '', autoSync: true });
+                state.etag = '';
+                state.remoteProtectedKeys = {};
+                saveCfg({ token: '', gistId: '', username: '', autoSync: true, autoReload: true });
                 rawRemove(META_KEY);
-                state.needsReloadHint = false;
+                state.needsReloadBanner = false;
+                renderReloadBanner();
                 setStatus('idle', 'اتصال ابر', '');
             }
         }
@@ -901,21 +1370,31 @@
     window.tiloSync = {
         open,
         close,
-        syncNow: () => syncNow('smart', true),
-        pushNow: () => syncNow('push', false),
-        pullNow: () => syncNow('pull', true),
+        syncNow: () => { state.etag = ''; return syncNow('smart', true); },
+        pushNow: () => { state.etag = ''; return syncNow('push', false); },
+        pullNow: () => { state.etag = ''; return syncNow('pull', true); },
         forceCleanup
     };
 
     /* ==================== Boot ==================== */
 
+    function markUserGesture() {
+        state.lastUserGestureAt = Date.now();
+    }
+
     function boot() {
         try {
             injectStyles();
             forceCleanup();
+
+            ['pointerdown', 'keydown', 'touchstart', 'click'].forEach(ev => {
+                window.addEventListener(ev, markUserGesture, { capture: true, passive: true });
+            });
+
             installStorageHook();
             ensureOverlay();
             ensurePill();
+            renderReloadBanner();
 
             const cfg = loadCfg();
             if (cfg.token) {
@@ -934,15 +1413,19 @@
         });
 
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible') {
+            if (document.visibilityState === 'hidden') {
+                flushPendingOnExit();
+            } else if (document.visibilityState === 'visible') {
                 const cfg = loadCfg();
-                if (cfg.token && cfg.autoSync) syncNow('smart', true);
+                if (cfg.token && cfg.autoSync) syncNow('smart', true, { silentPoll: true });
             }
         });
 
+        window.addEventListener('pagehide', flushPendingOnExit);
+
         window.addEventListener('online', () => {
             const cfg = loadCfg();
-            if (cfg.token && cfg.autoSync) syncNow('smart', false);
+            if (cfg.token && cfg.autoSync) syncNow('smart', true);
         });
 
         window.addEventListener('offline', () => {
@@ -951,11 +1434,11 @@
         });
 
         setInterval(() => {
-            if (document.visibilityState === 'visible' && navigator.onLine && !state.syncing) {
+            if (document.visibilityState === 'visible' && navigator.onLine && !state.syncing && !state.reloading) {
                 const cfg = loadCfg();
-                if (cfg.token && cfg.autoSync) syncNow('smart', false);
+                if (cfg.token && cfg.autoSync) syncNow('smart', true, { silentPoll: true });
             }
-        }, AUTO_PULL_INTERVAL_MS);
+        }, AUTO_POLL_INTERVAL_MS);
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
