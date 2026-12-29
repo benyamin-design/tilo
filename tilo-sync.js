@@ -1,7 +1,11 @@
 /**
- * tilo-sync.js (v2 — Fixed Conflict/Zombie Timer Sync, Per-Key Versioning, Tombstones & ETag Polling)
- * همگام‌سازی خودکار و دقیق بین گوشی و لپ‌تاپ از طریق GitHub Private Gist
- * رفع کامل باگ باز شدن مجدد تایمر، ذخیره کلیدبه‌کلید با تاریخچه حذف (Tombstone) و بدون قفل صفحه
+ * tilo-sync.js (v4 — Lightweight, No Surprise Reloads, Whitelisted GitHub Private Gist Sync)
+ * همگام‌سازی سبک، پایدار و بدون مزاحمت بین گوشی و لپ‌تاپ از طریق GitHub Private Gist
+ * - autoReload پیش‌فرض خاموش + بنر دستی «تغییر از دستگاه دیگر — اعمال»
+ * - Polling سبک (پیش‌فرض ۴۵ ثانیه) با ETag/304، توقف در تب مخفی و Backoff نمایی در خطای 403/429
+ * - Whitelist کلیدهای ضروری tilo (حذف کلیدهای موقت/UI/راهنما/sync) + JSON فشرده بدون فضای اضافه
+ * - Timeout مشخص ۱۴ ثانیه‌ای با AbortController، شروع تنبل با requestIdleCallback
+ * - بدون قفل کردن body یا scroll صفحه اصلی
  */
 (function () {
     'use strict';
@@ -9,31 +13,54 @@
     if (window.__TILO_SYNC_LOADED__) return;
     window.__TILO_SYNC_LOADED__ = true;
 
-    /* ==================== Constants ==================== */
+    /* ==================== Constants & Defaults ==================== */
 
     const CFG_KEY = 'tilo_sync_cfg_v1';
     const META_KEY = 'tilo_sync_meta_v2';
     const OLD_META_KEY = 'tilo_sync_meta_v1';
     const GIST_FILENAME = 'tilo-cloud-sync-v1.json';
-    const GIST_DESCRIPTION = 'Tilo Private Cloud Sync v2 (Auto-generated — Keep Private)';
-    const RELOAD_GUARD_KEY = 'tilo_sync_reload_ts';
+    const GIST_DESCRIPTION = 'Tilo Private Cloud Sync v4 (Auto-generated — Keep Private)';
+    const RELOAD_GUARD_TS_KEY = 'tilo_sync_reload_ts';
+    const RELOAD_GUARD_REV_KEY = 'tilo_sync_reload_rev';
 
-    const USER_PUSH_DEBOUNCE_MS = 900;
-    const USER_PUSH_MAX_WAIT_MS = 2500;
-    const PASSIVE_PUSH_INTERVAL_MS = 25000;
-    const AUTO_POLL_INTERVAL_MS = 10000;
-    const USER_GESTURE_WINDOW_MS = 3500;
+    const CFG_VERSION = 4;
+    const DEFAULT_POLL_INTERVAL_MS = 45000;
+    const MIN_POLL_INTERVAL_MS = 30000;
+    const MAX_POLL_INTERVAL_MS = 300000;
+    const FETCH_TIMEOUT_MS = 14000;
+    const USER_PUSH_DEBOUNCE_MS = 2200;
+    const USER_PUSH_MAX_WAIT_MS = 6500;
+    const USER_GESTURE_WINDOW_MS = 4000;
+    const IDLE_BEFORE_RELOAD_MS = 15000;
+    const RELOAD_COOLDOWN_MS = 30000;
+    const BACKOFF_STEPS_MS = [30000, 60000, 120000, 240000, 300000];
     const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+    const MAX_SINGLE_KEY_BYTES = 250000;
 
-    function isExcludedKey(key) {
-        if (!key || typeof key !== 'string') return true;
-        return key.startsWith('tilo_sync_') || key.startsWith('__');
+    // Whitelist صریح کلیدهای اصلی وب‌اپ tilo
+    const EXPLICIT_WHITELIST = new Set([
+        'sp_pro_parts',
+        'tilo_martell_planner',
+        'tilo_notes',
+        'tilo_habits_v1',
+        'tilo_habits_colors_v1'
+    ]);
+
+    // کلیدهای موقت، UI، راهنما، کش و داخلی sync هرگز همگام نمی‌شوند
+    const EXCLUDED_PATTERN = /(?:^|_|-)(?:sync|temp|tmp|cache|ui|guide|tour|hint|onboarding|intro|welcome|modal|toast|tooltip|scroll|debug|draft|banner|collapsed|lasttab|activetab|reload)(?:$|_|-)/i;
+
+    function isSyncableKey(key) {
+        if (!key || typeof key !== 'string') return false;
+        if (key.startsWith('tilo_sync_') || key.startsWith('__')) return false;
+        if (EXPLICIT_WHITELIST.has(key)) return true;
+        if (EXCLUDED_PATTERN.test(key)) return false;
+        return key.startsWith('tilo_') || key.startsWith('sp_pro_');
     }
 
     const ICONS = {
         cloud: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>',
         sync: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.3 6.36L3 16"/><path d="M3 12a9 9 0 0 1 15.3-6.36L21 8"/><path d="M3 21v-5h5"/><path d="M21 3v5h-5"/></svg>',
-        close: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>',
+        close: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>',
         check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>',
         up: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
         down: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>',
@@ -50,26 +77,43 @@
     function rawRemove(k) { try { nativeRemoveItem.call(window.localStorage, k); } catch (_) {} }
     function rawGet(k) { try { return window.localStorage.getItem(k); } catch (_) { return null; } }
 
-    /* ==================== State & Clock Calibration ==================== */
+    /* ==================== Runtime State ==================== */
 
     const state = {
         isOpen: false,
         syncing: false,
         queuedSync: false,
+        queuedAllowReload: false,
         statusKind: 'idle',
         statusText: 'اتصال ابر',
         lastError: '',
         pushTimer: null,
+        pollTimer: null,
         pushFirstQueuedAt: 0,
-        lastPassivePushAt: 0,
         applyingRemote: false,
         reloading: false,
         needsReloadBanner: false,
+        pendingRemoteSummary: '',
         lastUserGestureAt: 0,
         clockOffset: 0,
         etag: '',
+        backoffLevel: 0,
+        backoffUntil: 0,
+        lastPayloadBytes: 0,
+        seqCounter: 0,
+        keyWriteSeq: {},
         remoteProtectedKeys: {}
     };
+
+    function bumpKeySeq(key) {
+        state.seqCounter += 1;
+        state.keyWriteSeq[key] = state.seqCounter;
+        return state.seqCounter;
+    }
+
+    function snapshotAllSeqs() {
+        return Object.assign({}, state.keyWriteSeq);
+    }
 
     function syncedNow(minFloor) {
         const meta = loadMeta();
@@ -95,33 +139,59 @@
     }
 
     function isRecentUserGesture() {
-        return (Date.now() - state.lastUserGestureAt) <= USER_GESTURE_WINDOW_MS;
+        return state.lastUserGestureAt > 0 && (Date.now() - state.lastUserGestureAt) <= USER_GESTURE_WINDOW_MS;
+    }
+
+    function isUserActiveRecently() {
+        return state.lastUserGestureAt > 0 && (Date.now() - state.lastUserGestureAt) < IDLE_BEFORE_RELOAD_MS;
     }
 
     /* ==================== Config & Per-Key Meta ==================== */
 
+    function clampPollInterval(val) {
+        const n = Number(val);
+        if (!Number.isFinite(n)) return DEFAULT_POLL_INTERVAL_MS;
+        return Math.min(MAX_POLL_INTERVAL_MS, Math.max(MIN_POLL_INTERVAL_MS, Math.round(n)));
+    }
+
     function loadCfg() {
         try {
-            const p = JSON.parse(rawGet(CFG_KEY) || '{}');
-            return {
+            const raw = rawGet(CFG_KEY);
+            const p = raw ? JSON.parse(raw) : {};
+            const isLegacyVer = !p || Number(p.cfgVer) < CFG_VERSION;
+            const cfg = {
+                cfgVer: CFG_VERSION,
                 token: typeof p.token === 'string' ? p.token.trim() : '',
                 gistId: typeof p.gistId === 'string' ? p.gistId.trim() : '',
                 username: typeof p.username === 'string' ? p.username.trim() : '',
                 autoSync: p.autoSync !== false,
-                autoReload: p.autoReload !== false
+                autoReload: isLegacyVer ? false : Boolean(p.autoReload === true),
+                pollIntervalMs: clampPollInterval(isLegacyVer ? DEFAULT_POLL_INTERVAL_MS : p.pollIntervalMs)
             };
+            if (raw && isLegacyVer) saveCfg(cfg);
+            return cfg;
         } catch (_) {
-            return { token: '', gistId: '', username: '', autoSync: true, autoReload: true };
+            return {
+                cfgVer: CFG_VERSION,
+                token: '',
+                gistId: '',
+                username: '',
+                autoSync: true,
+                autoReload: false,
+                pollIntervalMs: DEFAULT_POLL_INTERVAL_MS
+            };
         }
     }
 
     function saveCfg(cfg) {
         rawSet(CFG_KEY, JSON.stringify({
+            cfgVer: CFG_VERSION,
             token: String(cfg.token || '').trim(),
             gistId: String(cfg.gistId || '').trim(),
             username: String(cfg.username || '').trim(),
             autoSync: cfg.autoSync !== false,
-            autoReload: cfg.autoReload !== false
+            autoReload: Boolean(cfg.autoReload === true),
+            pollIntervalMs: clampPollInterval(cfg.pollIntervalMs)
         }));
     }
 
@@ -175,7 +245,7 @@
         const cleanedKeys = {};
         const src = (meta && meta.keys && typeof meta.keys === 'object') ? meta.keys : {};
         Object.keys(src).forEach(k => {
-            if (isExcludedKey(k)) return;
+            if (!isSyncableKey(k)) return;
             const e = src[k];
             if (!e || typeof e !== 'object') return;
             if (e.del && e.t && (now - e.t > TOMBSTONE_TTL_MS)) return;
@@ -199,6 +269,11 @@
         }));
     }
 
+    function hasAnyDirtyUserKeys(meta) {
+        const m = meta || loadMeta();
+        return Object.keys(m.keys || {}).some(k => m.keys[k] && m.keys[k].dirtyUser);
+    }
+
     function hashString(str) {
         const s = String(str ?? '');
         let h = 2166136261;
@@ -215,12 +290,14 @@
             const keys = [];
             for (let i = 0; i < window.localStorage.length; i++) {
                 const k = window.localStorage.key(i);
-                if (k && !isExcludedKey(k)) keys.push(k);
+                if (k && isSyncableKey(k)) keys.push(k);
             }
             keys.sort();
             for (const k of keys) {
                 const val = rawGet(k);
-                if (val !== null) data[k] = val;
+                if (val !== null && val.length <= MAX_SINGLE_KEY_BYTES) {
+                    data[k] = val;
+                }
             }
         } catch (_) {}
         return data;
@@ -241,10 +318,50 @@
         } catch (_) { return new Date(ts).toLocaleTimeString(); }
     }
 
-    /* ==================== Recording Local Changes Precisely ==================== */
+    function formatKB(bytes) {
+        if (!bytes) return '—';
+        if (bytes < 1024) return `${bytes} B`;
+        return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+
+    /* ==================== Active Timer / Modal / Input Safety Check ==================== */
+
+    function isTimerRunningNow() {
+        try {
+            for (let i = 0; i < window.localStorage.length; i++) {
+                const k = window.localStorage.key(i);
+                if (!k) continue;
+                if (k === 'sp_pro_parts' || /timer|pomodoro|stopwatch/i.test(k)) {
+                    const v = rawGet(k);
+                    if (v && /"(?:isRunning|running|timerRunning|isActive)"\s*:\s*true/i.test(v)) {
+                        return true;
+                    }
+                }
+            }
+        } catch (_) {}
+        return false;
+    }
+
+    function isUserBusyInUI() {
+        const el = document.activeElement;
+        const tag = el && el.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el && el.isContentEditable)) {
+            return true;
+        }
+        if (state.isOpen) return true;
+        const body = document.body;
+        if (body && (body.classList.contains('thb-open') || body.classList.contains('tltb-planner-open') || body.classList.contains('modal-open'))) {
+            return true;
+        }
+        if (isTimerRunningNow()) return true;
+        return false;
+    }
+
+    /* ==================== Recording Local Changes ==================== */
 
     function recordLocalKeyChange(key, newVal, isDelete, isUserAct) {
-        if (isExcludedKey(key)) return;
+        if (!isSyncableKey(key)) return;
+        bumpKeySeq(key);
         const meta = loadMeta();
         const prev = meta.keys[key] || { t: 0, uAt: 0, d: '', del: false, h: '', dirty: false, dirtyUser: false };
         const now = syncedNow(Math.max(prev.t, prev.uAt));
@@ -252,7 +369,7 @@
         meta.keys[key] = {
             t: now,
             uAt: isUserAct ? now : (prev.uAt || 0),
-            d: meta.deviceId,
+            d: isUserAct ? meta.deviceId : (prev.d || meta.deviceId),
             del: Boolean(isDelete),
             h: isDelete ? '' : hashString(newVal),
             dirty: true,
@@ -272,15 +389,19 @@
             if (!entry) {
                 const ts = meta.hasSyncedOnce ? syncedNow(0) : 1;
                 meta.keys[k] = {
-                    t: ts, uAt: ts, d: meta.deviceId, del: false, h,
-                    dirty: meta.hasSyncedOnce, dirtyUser: meta.hasSyncedOnce
+                    t: ts,
+                    uAt: meta.hasSyncedOnce ? ts : 0,
+                    d: meta.deviceId,
+                    del: false,
+                    h,
+                    dirty: meta.hasSyncedOnce,
+                    dirtyUser: meta.hasSyncedOnce
                 };
                 changed = true;
             } else if (!entry.del && entry.h && entry.h !== h) {
                 const ts = syncedNow(entry.t);
                 entry.t = ts;
                 entry.h = h;
-                entry.d = meta.deviceId;
                 entry.dirty = true;
                 changed = true;
             }
@@ -302,9 +423,10 @@
         return meta;
     }
 
-    /* ==================== Payload Format v2 (with v1 Backward Compat) ==================== */
+    /* ==================== Payload v2 Compatible Parser & Compact Builder ==================== */
 
     function parseRemotePayload(rawText) {
+        state.lastPayloadBytes = rawText ? rawText.length : 0;
         let parsed = null;
         try { parsed = JSON.parse(rawText); } catch (_) { parsed = null; }
         if (!parsed || typeof parsed !== 'object') {
@@ -314,13 +436,13 @@
         if (parsed.version === 2 && parsed.keys && typeof parsed.keys === 'object') {
             const cleanKeys = {};
             Object.keys(parsed.keys).forEach(k => {
-                if (isExcludedKey(k)) return;
+                if (!isSyncableKey(k)) return;
                 const e = parsed.keys[k];
                 if (!e || typeof e !== 'object') return;
                 cleanKeys[k] = {
                     v: e.del ? null : (e.v === null || e.v === undefined ? null : String(e.v)),
                     t: Number(e.t) || Number(parsed.updatedAt) || 0,
-                    uAt: Number(e.uAt) || Number(e.t) || Number(parsed.updatedAt) || 0,
+                    uAt: Number(e.uAt) || 0,
                     d: String(e.d || parsed.lastWriterDevice || ''),
                     del: Boolean(e.del)
                 };
@@ -333,12 +455,13 @@
             };
         }
 
+        // سازگاری کامل با payload قدیمی v1
         const v1Data = (parsed.data && typeof parsed.data === 'object') ? parsed.data : {};
         const v1Ts = Number(parsed.updatedAt) || 0;
         const v1Dev = String(parsed.deviceId || '');
         const cleanKeys = {};
         Object.keys(v1Data).forEach(k => {
-            if (isExcludedKey(k) || v1Data[k] === null || v1Data[k] === undefined) return;
+            if (!isSyncableKey(k) || v1Data[k] === null || v1Data[k] === undefined) return;
             cleanKeys[k] = { v: String(v1Data[k]), t: v1Ts, uAt: v1Ts, d: v1Dev, del: false };
         });
         return { version: 2, updatedAt: v1Ts, lastWriterDevice: v1Dev, keys: cleanKeys };
@@ -347,12 +470,11 @@
     function buildV2Payload(meta, localData, mergedKeysMap) {
         const keysOut = {};
         const now = syncedNow(0);
-        const sourceMap = mergedKeysMap || null;
 
-        if (sourceMap) {
-            Object.keys(sourceMap).sort().forEach(k => {
-                if (isExcludedKey(k)) return;
-                const e = sourceMap[k];
+        if (mergedKeysMap) {
+            Object.keys(mergedKeysMap).sort().forEach(k => {
+                if (!isSyncableKey(k)) return;
+                const e = mergedKeysMap[k];
                 if (!e) return;
                 if (e.del && e.t && (now - e.t > TOMBSTONE_TTL_MS)) return;
                 keysOut[k] = {
@@ -366,14 +488,14 @@
         } else {
             const allKeys = new Set([...Object.keys(localData), ...Object.keys(meta.keys || {})]);
             Array.from(allKeys).sort().forEach(k => {
-                if (isExcludedKey(k)) return;
+                if (!isSyncableKey(k)) return;
                 const hasL = Object.prototype.hasOwnProperty.call(localData, k);
                 const m = meta.keys && meta.keys[k];
                 if (hasL) {
                     keysOut[k] = {
                         v: String(localData[k]),
                         t: (m && m.t) || now,
-                        uAt: (m && m.uAt) || (m && m.t) || now,
+                        uAt: (m && m.uAt) || 0,
                         d: (m && m.d) || meta.deviceId,
                         del: false
                     };
@@ -397,7 +519,46 @@
         };
     }
 
-    /* ==================== GitHub Gist API (with ETag 304 support) ==================== */
+    /* ==================== Fetch with Timeout, ETag & Backoff ==================== */
+
+    function createSyncError(message, code, isRateLimit) {
+        const err = new Error(message);
+        err.statusCode = code || 0;
+        err.isRateLimit = Boolean(isRateLimit);
+        return err;
+    }
+
+    function applyBackoff(retryAfterSec) {
+        const idx = Math.min(state.backoffLevel, BACKOFF_STEPS_MS.length - 1);
+        const stepMs = BACKOFF_STEPS_MS[idx];
+        const retryMs = (retryAfterSec && retryAfterSec > 0) ? Math.min(MAX_POLL_INTERVAL_MS, retryAfterSec * 1000) : stepMs;
+        const delayMs = Math.max(stepMs, retryMs);
+        state.backoffLevel = Math.min(state.backoffLevel + 1, BACKOFF_STEPS_MS.length - 1);
+        state.backoffUntil = Date.now() + delayMs;
+        return delayMs;
+    }
+
+    function resetBackoff() {
+        state.backoffLevel = 0;
+        state.backoffUntil = 0;
+    }
+
+    async function fetchWithTimeout(url, options, timeoutMs) {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timerId = controller ? setTimeout(() => controller.abort(), timeoutMs || FETCH_TIMEOUT_MS) : null;
+        try {
+            const opts = Object.assign({}, options);
+            if (controller) opts.signal = controller.signal;
+            return await fetch(url, opts);
+        } catch (err) {
+            if (err && err.name === 'AbortError') {
+                throw createSyncError('زمان اتصال به گیت‌هاب تمام شد (۱۴ ثانیه) — اینترنت یا VPN را بررسی کن', 408, false);
+            }
+            throw createSyncError('اتصال به سرور گیت‌هاب برقرار نشد — اینترنت یا فیلترشکن را بررسی کن', 0, false);
+        } finally {
+            if (timerId) clearTimeout(timerId);
+        }
+    }
 
     async function ghFetch(token, path, options = {}) {
         const url = path.startsWith('http') ? path : `https://api.github.com${path}`;
@@ -421,12 +582,10 @@
             fetchOpts.keepalive = true;
         }
 
-        const res = await fetch(url, fetchOpts);
+        const res = await fetchWithTimeout(url, fetchOpts, options.timeoutMs || FETCH_TIMEOUT_MS);
         calibrateClockFromHeader(res, 0);
 
-        if (res.status === 304) {
-            return { notModified: true, data: null, res };
-        }
+        if (res.status === 304) return { notModified: true, data: null, res };
 
         if (!res.ok) {
             let detail = '';
@@ -434,10 +593,27 @@
                 const errJson = await res.json();
                 detail = errJson && errJson.message ? errJson.message : '';
             } catch (_) {}
-            if (res.status === 401) throw new Error('توکن گیت‌هاب نامعتبر یا منقضی شده است (401)');
-            if (res.status === 403) throw new Error('دسترسی رد شد؛ مطمئن شو تیک gist را زده‌ای (403)');
-            if (res.status === 404) throw new Error('فایل همگام‌سازی پیدا نشد (404)');
-            throw new Error(`خطای گیت‌هاب (${res.status})${detail ? ': ' + detail : ''}`);
+
+            const rem = res.headers && res.headers.get('x-ratelimit-remaining');
+            const retryAfter = Number(res.headers && res.headers.get('retry-after')) || 0;
+            const isRate = res.status === 429 || (res.status === 403 && (rem === '0' || /rate limit|abuse/i.test(detail)));
+
+            if (res.status === 401) {
+                throw createSyncError('توکن گیت‌هاب نامعتبر یا منقضی است (401) — دوباره وارد کن', 401, false);
+            }
+            if (isRate) {
+                const waitMs = applyBackoff(retryAfter);
+                const waitSec = Math.round(waitMs / 1000);
+                throw createSyncError(`محدودیت موقت گیت‌هاب (${res.status}) — تلاش بعدی تا ${waitSec} ثانیه دیگر`, res.status, true);
+            }
+            if (res.status === 403) {
+                applyBackoff(0);
+                throw createSyncError('دسترسی گیت‌هاب رد شد (403) — مطمئن شو تیک gist برای توکن فعال است', 403, true);
+            }
+            if (res.status === 404) {
+                throw createSyncError('فایل همگام‌سازی (Gist) پیدا نشد (404)', 404, false);
+            }
+            throw createSyncError(`خطای سرور گیت‌هاب (${res.status})${detail ? ': ' + detail : ''}`, res.status, false);
         }
 
         const data = await res.json();
@@ -461,7 +637,7 @@
         try {
             out = await ghFetch(token, `/gists/${encodeURIComponent(gistId)}`, { headers });
         } catch (err) {
-            if (useEtag && state.etag && !String(err.message || '').includes('401') && !String(err.message || '').includes('403') && !String(err.message || '').includes('404')) {
+            if (useEtag && state.etag && err.statusCode !== 401 && err.statusCode !== 403 && err.statusCode !== 404 && err.statusCode !== 429) {
                 state.etag = '';
                 out = await ghFetch(token, `/gists/${encodeURIComponent(gistId)}`);
             } else {
@@ -476,12 +652,12 @@
 
         const gist = out.data;
         const file = gist && gist.files && gist.files[GIST_FILENAME];
-        if (!file) throw new Error('فایل همگام‌سازی داخل Gist پیدا نشد');
+        if (!file) throw createSyncError('فایل همگام‌سازی داخل Gist پیدا نشد (404)', 404, false);
 
         let content = file.content || '';
         if (file.truncated && file.raw_url) {
-            const rawRes = await fetch(file.raw_url, { cache: 'no-store' });
-            if (!rawRes.ok) throw new Error('خطا در دریافت محتوای کامل فایل ابر');
+            const rawRes = await fetchWithTimeout(file.raw_url, { cache: 'no-store' }, FETCH_TIMEOUT_MS);
+            if (!rawRes.ok) throw createSyncError('خطا در دریافت فایل کامل از گیت‌هاب', rawRes.status, false);
             content = await rawRes.text();
         }
         const payload = parseRemotePayload(content);
@@ -490,10 +666,12 @@
     }
 
     async function createTiloGist(token, payload) {
+        const compactContent = JSON.stringify(payload);
+        state.lastPayloadBytes = compactContent.length;
         const body = JSON.stringify({
             description: GIST_DESCRIPTION,
             public: false,
-            files: { [GIST_FILENAME]: { content: JSON.stringify(payload, null, 2) } }
+            files: { [GIST_FILENAME]: { content: compactContent } }
         });
         const out = await ghFetch(token, '/gists', { method: 'POST', body });
         const et = out.res && out.res.headers && out.res.headers.get('etag');
@@ -502,9 +680,11 @@
     }
 
     async function updateTiloGist(token, gistId, payload, keepalive = false) {
+        const compactContent = JSON.stringify(payload);
+        state.lastPayloadBytes = compactContent.length;
         const body = JSON.stringify({
             description: GIST_DESCRIPTION,
-            files: { [GIST_FILENAME]: { content: JSON.stringify(payload, null, 2) } }
+            files: { [GIST_FILENAME]: { content: compactContent } }
         });
         const out = await ghFetch(token, `/gists/${encodeURIComponent(gistId)}`, {
             method: 'PATCH', body, keepalive
@@ -514,9 +694,10 @@
         return out.data;
     }
 
-    /* ==================== Smart Per-Key Merge (Anti-Zombie Timer!) ==================== */
+    /* ==================== Conflict Resolution & Soft Apply ==================== */
 
-    function decideKeyWinner(localEntry, remoteEntry) {
+    function decideKeyWinner(localEntry, remoteEntry, localWasEditedInFlight) {
+        if (localWasEditedInFlight && localEntry) return 'local';
         if (!remoteEntry) return 'local';
         if (!localEntry) return 'remote';
 
@@ -526,59 +707,56 @@
 
         const lU = Number(localEntry.uAt) || 0;
         const rU = Number(remoteEntry.uAt) || 0;
-        if (rU !== lU) {
-            return rU > lU ? 'remote' : 'local';
-        }
+        if (rU !== lU) return rU > lU ? 'remote' : 'local';
 
-        const lT = Number(localEntry.t) || 0;
-        const rT = Number(remoteEntry.t) || 0;
-        if (rT !== lT) {
-            return rT > lT ? 'remote' : 'local';
-        }
-        return 'remote';
+        if (localEntry.dirtyUser && !remoteEntry.del) return 'local';
+        return 'local-passive';
     }
 
-    function applyMergedToLocal(mergedKeysMap, meta) {
-        const changedKeys = [];
+    function applyMergedToLocal(mergedKeysMap, meta, seqAtMergeStart) {
+        const remoteAppliedChanges = [];
         const current = collectLocalData();
 
         state.applyingRemote = true;
         try {
             Object.keys(mergedKeysMap).forEach(k => {
-                if (isExcludedKey(k)) return;
+                if (!isSyncableKey(k)) return;
+                if ((state.keyWriteSeq[k] || 0) !== (seqAtMergeStart[k] || 0)) return;
+
                 const entry = mergedKeysMap[k];
+                const isFromOtherDevice = Boolean(entry.d && entry.d !== meta.deviceId);
+                if (!isFromOtherDevice && !entry._forceApply) return;
+
                 const hasNow = Object.prototype.hasOwnProperty.call(current, k);
                 const oldVal = hasNow ? current[k] : null;
+                const prevMeta = meta.keys && meta.keys[k];
+                const isNewUserAction = Boolean((entry.uAt || 0) > ((prevMeta && prevMeta.uAt) || 0) || entry._forceApply);
 
                 if (entry.del) {
                     if (hasNow) {
                         rawRemove(k);
-                        changedKeys.push({ key: k, oldValue: oldVal, newValue: null, fromRemote: entry.d !== meta.deviceId });
+                        remoteAppliedChanges.push({ key: k, oldValue: oldVal, newValue: null, isNewUserAction });
                     }
-                    if (entry.d !== meta.deviceId) {
-                        state.remoteProtectedKeys[k] = entry.uAt || entry.t || Date.now();
-                    }
+                    state.remoteProtectedKeys[k] = entry.uAt || entry.t || Date.now();
                 } else {
                     const newVal = String(entry.v ?? '');
                     if (!hasNow || oldVal !== newVal) {
                         rawSet(k, newVal);
-                        changedKeys.push({ key: k, oldValue: oldVal, newValue: newVal, fromRemote: entry.d !== meta.deviceId });
+                        remoteAppliedChanges.push({ key: k, oldValue: oldVal, newValue: newVal, isNewUserAction });
                     }
-                    if (entry.d !== meta.deviceId) {
-                        state.remoteProtectedKeys[k] = entry.uAt || entry.t || Date.now();
-                    }
+                    state.remoteProtectedKeys[k] = entry.uAt || entry.t || Date.now();
                 }
             });
         } finally {
             state.applyingRemote = false;
         }
-        return changedKeys;
+        return remoteAppliedChanges;
     }
 
-    function dispatchChangeNotificationsAndReload(changedKeys, allowAutoReload) {
-        if (!changedKeys || !changedKeys.length) return;
+    function softNotifyModules(remoteChanges) {
+        const changedKeyNames = remoteChanges.map(x => x.key);
 
-        changedKeys.forEach(ch => {
+        remoteChanges.forEach(ch => {
             try {
                 window.dispatchEvent(new StorageEvent('storage', {
                     key: ch.key,
@@ -589,24 +767,58 @@
                 }));
             } catch (_) {}
         });
+
         try {
-            window.dispatchEvent(new CustomEvent('tilo:sync-applied', { detail: { keys: changedKeys.map(x => x.key) } }));
-            window.dispatchEvent(new CustomEvent('tilo:planner-updated'));
-            if (window.tiloMartellPlanner && typeof window.tiloMartellPlanner.refresh === 'function') {
-                window.tiloMartellPlanner.refresh();
+            window.dispatchEvent(new CustomEvent('tilo:sync-applied', {
+                detail: { keys: changedKeyNames, changes: remoteChanges }
+            }));
+            if (changedKeyNames.includes('tilo_martell_planner')) {
+                window.dispatchEvent(new CustomEvent('tilo:planner-updated'));
+                if (window.tiloMartellPlanner && typeof window.tiloMartellPlanner.refresh === 'function') {
+                    window.tiloMartellPlanner.refresh();
+                }
+            }
+            if (window.tiloHabits && typeof window.tiloHabits.refresh === 'function' && changedKeyNames.some(k => k.startsWith('tilo_habits'))) {
+                window.tiloHabits.refresh();
+            }
+            if (window.tiloNotes && typeof window.tiloNotes.refresh === 'function' && changedKeyNames.includes('tilo_notes')) {
+                window.tiloNotes.refresh();
             }
         } catch (_) {}
+    }
+
+    function handleRemoteChanges(remoteChanges, remoteRevTs, allowAutoReload) {
+        if (!remoteChanges || !remoteChanges.length) return;
+
+        softNotifyModules(remoteChanges);
+
+        const hasRealUserRemoteChange = remoteChanges.some(ch => ch.isNewUserAction);
+        if (!hasRealUserRemoteChange) return;
+
+        const onlySoftPlanner = remoteChanges.every(ch => ch.key === 'tilo_martell_planner') &&
+            window.tiloMartellPlanner && typeof window.tiloMartellPlanner.refresh === 'function';
+        if (onlySoftPlanner) return;
 
         const cfg = loadCfg();
-        const activeEl = document.activeElement;
-        const activeTag = activeEl && activeEl.tagName;
-        const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT' || (activeEl && activeEl.isContentEditable);
-        const hasOpenModal = state.isOpen || document.body.classList.contains('thb-open') || document.body.classList.contains('tltb-planner-open');
+        const hasPendingLocal = Boolean(state.pushTimer) || hasAnyDirtyUserKeys();
+        const safeToAutoReload = Boolean(
+            allowAutoReload &&
+            cfg.autoReload === true &&
+            !isUserActiveRecently() &&
+            !isUserBusyInUI() &&
+            !hasPendingLocal
+        );
 
-        if (allowAutoReload && cfg.autoReload && !isTyping && !hasOpenModal) {
-            const lastReload = Number(window.sessionStorage.getItem(RELOAD_GUARD_KEY) || '0');
-            if (Date.now() - lastReload > 4000) {
-                try { window.sessionStorage.setItem(RELOAD_GUARD_KEY, String(Date.now())); } catch (_) {}
+        if (safeToAutoReload) {
+            const lastReloadTs = Number(window.sessionStorage.getItem(RELOAD_GUARD_TS_KEY) || '0');
+            const lastReloadRev = String(window.sessionStorage.getItem(RELOAD_GUARD_REV_KEY) || '');
+            const revStr = String(remoteRevTs || '');
+
+            if ((Date.now() - lastReloadTs >= RELOAD_COOLDOWN_MS) && (!revStr || revStr !== lastReloadRev)) {
+                try {
+                    window.sessionStorage.setItem(RELOAD_GUARD_TS_KEY, String(Date.now()));
+                    if (revStr) window.sessionStorage.setItem(RELOAD_GUARD_REV_KEY, revStr);
+                } catch (_) {}
                 state.reloading = true;
                 setTimeout(() => { state.reloading = false; }, 3000);
                 window.location.reload();
@@ -615,22 +827,23 @@
         }
 
         state.needsReloadBanner = true;
+        state.pendingRemoteSummary = `${remoteChanges.length} بخش جدید از دستگاه دیگر`;
         renderReloadBanner();
         if (state.isOpen) renderModalBody();
     }
 
-    /* ==================== Core Sync Engine ==================== */
+    /* ==================== Core Sync Engine (Single-Request Fast Path!) ==================== */
 
-    function setStatus(kind, text, errMsg = '') {
+    function setStatus(kind, text, errMsg) {
         state.statusKind = kind;
         state.statusText = text;
-        state.lastError = errMsg;
+        if (errMsg !== undefined) state.lastError = errMsg;
         updateBadgeUI();
         if (state.isOpen) renderModalBody();
     }
 
-    async function ensureGistConnected(cfg) {
-        if (!cfg.token) throw new Error('ابتدا توکن گیت‌هاب را وارد کن');
+    async function connectOrCreateGist(cfg) {
+        if (!cfg.token) throw createSyncError('ابتدا توکن گیت‌هاب را وارد کن', 0, false);
 
         if (!cfg.username) {
             const { data: user } = await ghFetch(cfg.token, '/user');
@@ -638,22 +851,11 @@
             saveCfg(cfg);
         }
 
-        if (cfg.gistId) {
-            try {
-                await ghFetch(cfg.token, `/gists/${encodeURIComponent(cfg.gistId)}`);
-                return cfg;
-            } catch (e) {
-                if (!String(e.message || '').includes('404')) throw e;
-                cfg.gistId = '';
-                state.etag = '';
-            }
-        }
-
         const existing = await findExistingTiloGist(cfg.token);
         if (existing && existing.id) {
             cfg.gistId = existing.id;
             saveCfg(cfg);
-            return cfg;
+            return { cfg, justCreated: false };
         }
 
         const meta = reconcileUntrackedLocalKeys();
@@ -675,58 +877,102 @@
         meta.lastSyncLabel = formatTehranTime(Date.now());
         meta.lastWriterLabel = 'این دستگاه';
         saveMeta(meta);
-        return cfg;
+        return { cfg, justCreated: true };
     }
 
-    async function syncNow(mode = 'smart', allowAutoReload = true, opts = {}) {
+    async function syncNow(mode = 'smart', allowAutoReload = false, opts = {}) {
         const cfg = loadCfg();
-        if (!cfg.token) { setStatus('idle', 'اتصال ابر'); return false; }
+        if (!cfg.token) { setStatus('idle', 'اتصال ابر', ''); return false; }
         if (!navigator.onLine) { setStatus('offline', 'آفلاین'); return false; }
+
+        const isSilentPoll = Boolean(opts.silentPoll);
+        if (isSilentPoll && state.backoffUntil && Date.now() < state.backoffUntil) {
+            return false;
+        }
+
         if (state.syncing) {
-            state.queuedSync = true;
+            if (!isSilentPoll) {
+                state.queuedSync = true;
+                if (allowAutoReload) state.queuedAllowReload = true;
+            }
             return false;
         }
 
         state.syncing = true;
-        const isSilentPoll = Boolean(opts.silentPoll);
-        if (!isSilentPoll) setStatus('syncing', 'همگام‌سازی...');
+        if (!isSilentPoll) setStatus('syncing', 'در حال همگام‌سازی...', '');
 
         try {
-            await ensureGistConnected(cfg);
-            const meta = reconcileUntrackedLocalKeys();
-            const localData = collectLocalData();
+            if (!cfg.gistId) {
+                const { justCreated } = await connectOrCreateGist(cfg);
+                resetBackoff();
+                if (justCreated) {
+                    setStatus('synced', 'همگام ✓', '');
+                    return true;
+                }
+            }
 
-            const dirtyKeys = Object.keys(meta.keys).filter(k => meta.keys[k] && meta.keys[k].dirty);
-            const hasDirty = dirtyKeys.length > 0;
+            const preMeta = reconcileUntrackedLocalKeys();
+            const preSeqSnapshot = snapshotAllSeqs();
+            const hasDirtyBefore = hasAnyDirtyUserKeys(preMeta);
 
             if (mode === 'push') {
+                const freshData = collectLocalData();
+                const freshMeta = loadMeta();
+                const seqNow = snapshotAllSeqs();
                 const now = syncedNow(0);
                 const forcedKeys = {};
-                Object.keys(localData).forEach(k => {
-                    forcedKeys[k] = { v: localData[k], t: now, uAt: now, d: meta.deviceId, del: false };
-                    meta.keys[k] = { t: now, uAt: now, d: meta.deviceId, del: false, h: hashString(localData[k]), dirty: false, dirtyUser: false };
+
+                Object.keys(freshData).forEach(k => {
+                    forcedKeys[k] = { v: freshData[k], t: now, uAt: now, d: freshMeta.deviceId, del: false };
                 });
-                Object.keys(meta.keys).forEach(k => {
-                    if (!(k in localData) && meta.keys[k]) {
-                        forcedKeys[k] = { v: null, t: now, uAt: now, d: meta.deviceId, del: true };
-                        meta.keys[k] = { t: now, uAt: now, d: meta.deviceId, del: true, h: '', dirty: false, dirtyUser: false };
+                Object.keys(freshMeta.keys).forEach(k => {
+                    if (!(k in freshData) && freshMeta.keys[k]) {
+                        forcedKeys[k] = { v: null, t: now, uAt: now, d: freshMeta.deviceId, del: true };
                     }
                 });
-                const payload = buildV2Payload(meta, localData, forcedKeys);
+
+                const payload = buildV2Payload(freshMeta, freshData, forcedKeys);
                 await updateTiloGist(cfg.token, cfg.gistId, payload);
-                meta.hasSyncedOnce = true;
-                meta.lastSyncedRemoteAt = payload.updatedAt;
-                meta.lastSyncLabel = formatTehranTime(Date.now());
-                meta.lastWriterLabel = 'این دستگاه';
-                saveMeta(meta);
-                setStatus('synced', 'همگام ✓');
+                resetBackoff();
+
+                const afterMeta = loadMeta();
+                Object.keys(forcedKeys).forEach(k => {
+                    if ((state.keyWriteSeq[k] || 0) === (seqNow[k] || 0)) {
+                        const e = forcedKeys[k];
+                        afterMeta.keys[k] = { t: e.t, uAt: e.uAt, d: e.d, del: e.del, h: e.del ? '' : hashString(e.v), dirty: false, dirtyUser: false };
+                    }
+                });
+                afterMeta.hasSyncedOnce = true;
+                afterMeta.lastSyncedRemoteAt = payload.updatedAt;
+                afterMeta.lastSyncLabel = formatTehranTime(Date.now());
+                afterMeta.lastWriterLabel = 'این دستگاه';
+                saveMeta(afterMeta);
+                setStatus('synced', 'همگام ✓', '');
                 return true;
             }
 
-            const useEtag = isSilentPoll && !hasDirty && mode === 'smart';
-            const fetched = await fetchRemoteGist(cfg.token, cfg.gistId, useEtag);
+            const useEtag = isSilentPoll && !hasDirtyBefore && mode === 'smart';
+            let fetched;
+            try {
+                fetched = await fetchRemoteGist(cfg.token, cfg.gistId, useEtag);
+            } catch (err) {
+                if (err.statusCode === 404) {
+                    cfg.gistId = '';
+                    state.etag = '';
+                    saveCfg(cfg);
+                    const { justCreated } = await connectOrCreateGist(cfg);
+                    resetBackoff();
+                    if (justCreated) { setStatus('synced', 'همگام ✓', ''); return true; }
+                    fetched = await fetchRemoteGist(cfg.token, cfg.gistId, false);
+                } else {
+                    throw err;
+                }
+            }
+
+            resetBackoff();
+
             if (fetched.notModified) {
-                setStatus('synced', 'همگام ✓');
+                if (state.statusKind !== 'synced') setStatus('synced', 'همگام ✓', '');
                 return true;
             }
 
@@ -734,31 +980,44 @@
             const remoteKeys = remote.keys || {};
 
             if (mode === 'pull') {
-                const fullRemoteMap = Object.assign({}, remoteKeys);
-                Object.keys(localData).forEach(k => {
+                const freshData = collectLocalData();
+                const freshMeta = loadMeta();
+                const seqAtMerge = snapshotAllSeqs();
+                const fullRemoteMap = {};
+                Object.keys(remoteKeys).forEach(k => {
+                    fullRemoteMap[k] = Object.assign({}, remoteKeys[k], { _forceApply: true });
+                });
+                Object.keys(freshData).forEach(k => {
                     if (!(k in fullRemoteMap)) {
-                        fullRemoteMap[k] = { v: null, t: remote.updatedAt || Date.now(), uAt: remote.updatedAt || Date.now(), d: remote.lastWriterDevice || 'remote', del: true };
+                        fullRemoteMap[k] = {
+                            v: null, t: remote.updatedAt || Date.now(), uAt: remote.updatedAt || Date.now(),
+                            d: remote.lastWriterDevice || 'remote', del: true, _forceApply: true
+                        };
                     }
                 });
-                const changed = applyMergedToLocal(fullRemoteMap, meta);
-                meta.keys = {};
+                const changed = applyMergedToLocal(fullRemoteMap, freshMeta, seqAtMerge);
+                freshMeta.keys = {};
                 Object.keys(fullRemoteMap).forEach(k => {
                     const e = fullRemoteMap[k];
-                    meta.keys[k] = { t: e.t, uAt: e.uAt, d: e.d, del: e.del, h: e.del ? '' : hashString(e.v), dirty: false, dirtyUser: false };
+                    freshMeta.keys[k] = { t: e.t, uAt: e.uAt, d: e.d, del: e.del, h: e.del ? '' : hashString(e.v), dirty: false, dirtyUser: false };
                 });
-                meta.hasSyncedOnce = true;
-                meta.lastSyncedRemoteAt = Math.max(meta.lastSyncedRemoteAt, remote.updatedAt);
-                meta.lastSyncLabel = formatTehranTime(Date.now());
-                meta.lastWriterLabel = remote.lastWriterDevice === meta.deviceId ? 'این دستگاه' : 'دستگاه دیگر';
-                saveMeta(meta);
-                setStatus('synced', 'دریافت شد ✓');
-                if (changed.length) dispatchChangeNotificationsAndReload(changed, allowAutoReload);
+                freshMeta.hasSyncedOnce = true;
+                freshMeta.lastSyncedRemoteAt = Math.max(freshMeta.lastSyncedRemoteAt, remote.updatedAt);
+                freshMeta.lastSyncLabel = formatTehranTime(Date.now());
+                freshMeta.lastWriterLabel = remote.lastWriterDevice === freshMeta.deviceId ? 'این دستگاه' : 'دستگاه دیگر';
+                saveMeta(freshMeta);
+                setStatus('synced', 'دریافت شد ✓', '');
+                if (changed.length) handleRemoteChanges(changed, remote.updatedAt, allowAutoReload);
                 return true;
             }
 
+            const freshMeta = reconcileUntrackedLocalKeys();
+            const freshData = collectLocalData();
+            const seqAtMerge = snapshotAllSeqs();
+
             const allKeys = new Set([
-                ...Object.keys(localData),
-                ...Object.keys(meta.keys || {}),
+                ...Object.keys(freshData),
+                ...Object.keys(freshMeta.keys || {}),
                 ...Object.keys(remoteKeys)
             ]);
 
@@ -766,120 +1025,166 @@
             let needPushToRemote = false;
 
             allKeys.forEach(k => {
-                if (isExcludedKey(k)) return;
-                const hasL = Object.prototype.hasOwnProperty.call(localData, k);
-                const lm = meta.keys && meta.keys[k];
+                if (!isSyncableKey(k)) return;
+                const hasL = Object.prototype.hasOwnProperty.call(freshData, k);
+                const lm = freshMeta.keys && freshMeta.keys[k];
                 const rm = remoteKeys[k] || null;
+                const editedDuringFetch = (seqAtMerge[k] || 0) !== (preSeqSnapshot[k] || 0);
 
                 let localEntry = null;
                 if (hasL) {
                     localEntry = {
-                        v: localData[k],
+                        v: freshData[k],
                         t: (lm && lm.t) || 1,
                         uAt: (lm && lm.uAt) || 0,
-                        d: (lm && lm.d) || meta.deviceId,
-                        del: false
+                        d: (lm && lm.d) || freshMeta.deviceId,
+                        del: false,
+                        dirtyUser: Boolean(lm && lm.dirtyUser)
                     };
                 } else if (lm && lm.del) {
                     localEntry = {
                         v: null,
                         t: lm.t || 1,
                         uAt: lm.uAt || lm.t || 1,
-                        d: lm.d || meta.deviceId,
-                        del: true
+                        d: lm.d || freshMeta.deviceId,
+                        del: true,
+                        dirtyUser: Boolean(lm && lm.dirtyUser)
                     };
                 }
 
-                if (!meta.hasSyncedOnce && rm) {
-                    mergedMap[k] = rm;
+                if (!freshMeta.hasSyncedOnce && rm && !editedDuringFetch) {
+                    mergedMap[k] = Object.assign({}, rm, { _forceApply: true });
                     return;
                 }
 
-                const winner = decideKeyWinner(localEntry, rm);
+                const winner = decideKeyWinner(localEntry, rm, editedDuringFetch);
                 if (winner === 'local') {
                     mergedMap[k] = localEntry;
                     if (!rm || rm.del !== localEntry.del || (!localEntry.del && rm.v !== localEntry.v)) {
-                        needPushToRemote = true;
+                        if (localEntry.dirtyUser || localEntry.uAt > ((rm && rm.uAt) || 0) || !rm) {
+                            needPushToRemote = true;
+                        }
                     }
                 } else if (winner === 'remote') {
                     mergedMap[k] = rm;
                 } else if (winner === 'same-remote') {
                     mergedMap[k] = rm;
                 } else {
-                    mergedMap[k] = localEntry;
+                    mergedMap[k] = localEntry || rm;
                 }
             });
 
-            const localChanges = applyMergedToLocal(mergedMap, meta);
+            const remoteChanges = applyMergedToLocal(mergedMap, freshMeta, seqAtMerge);
 
-            let finalRemoteTs = Math.max(meta.lastSyncedRemoteAt, remote.updatedAt);
+            let finalRemoteTs = Math.max(freshMeta.lastSyncedRemoteAt, remote.updatedAt);
             if (needPushToRemote) {
-                const payload = buildV2Payload(meta, collectLocalData(), mergedMap);
+                const payload = buildV2Payload(freshMeta, collectLocalData(), mergedMap);
                 await updateTiloGist(cfg.token, cfg.gistId, payload);
                 finalRemoteTs = payload.updatedAt;
-                meta.lastWriterLabel = 'این دستگاه';
-            } else if (localChanges.length) {
-                meta.lastWriterLabel = 'دستگاه دیگر';
             }
 
-            meta.keys = {};
+            const postMeta = loadMeta();
+            let modifiedDuringPatch = false;
             Object.keys(mergedMap).forEach(k => {
+                if ((state.keyWriteSeq[k] || 0) !== (seqAtMerge[k] || 0)) {
+                    modifiedDuringPatch = true;
+                    return;
+                }
                 const e = mergedMap[k];
-                meta.keys[k] = {
+                postMeta.keys[k] = {
                     t: e.t, uAt: e.uAt, d: e.d, del: e.del,
                     h: e.del ? '' : hashString(e.v), dirty: false, dirtyUser: false
                 };
             });
-            meta.hasSyncedOnce = true;
-            meta.lastSyncedRemoteAt = finalRemoteTs;
-            meta.lastSyncLabel = formatTehranTime(Date.now());
-            saveMeta(meta);
+            postMeta.hasSyncedOnce = true;
+            postMeta.lastSyncedRemoteAt = finalRemoteTs;
+            postMeta.lastSyncLabel = formatTehranTime(Date.now());
+            if (needPushToRemote) postMeta.lastWriterLabel = 'این دستگاه';
+            else if (remoteChanges.length) postMeta.lastWriterLabel = 'دستگاه دیگر';
+            saveMeta(postMeta);
 
-            setStatus('synced', 'همگام ✓');
+            if (modifiedDuringPatch) {
+                state.queuedSync = true;
+                setStatus('pending', 'در حال ذخیره...', '');
+            } else {
+                setStatus('synced', 'همگام ✓', '');
+            }
 
-            if (localChanges.length) {
-                dispatchChangeNotificationsAndReload(localChanges, allowAutoReload);
+            if (remoteChanges.length) {
+                handleRemoteChanges(remoteChanges, remote.updatedAt, allowAutoReload);
             }
             return true;
         } catch (err) {
             console.warn('[tilo-sync]', err);
-            setStatus('error', 'خطای همگام‌سازی', err && err.message ? err.message : 'خطای ارتباط با گیت‌هاب');
+            const msg = (err && err.message) ? err.message : 'خطای ارتباط با گیت‌هاب';
+            if (err && err.isRateLimit) {
+                setStatus('backoff', 'توقف موقت', msg);
+            } else {
+                setStatus('error', 'خطای همگام‌سازی', msg);
+            }
             return false;
         } finally {
             state.syncing = false;
+            scheduleNextPoll();
             if (state.queuedSync) {
+                const nextAllowReload = state.queuedAllowReload;
                 state.queuedSync = false;
-                setTimeout(() => syncNow('smart', true), 400);
+                state.queuedAllowReload = false;
+                setTimeout(() => syncNow('smart', nextAllowReload, { silentPoll: false }), 800);
             }
         }
     }
 
-    function scheduleAutoPush(isUserAct) {
+    /* ==================== Smart Scheduling (Push + Visibility-Aware Poll) ==================== */
+
+    function scheduleNextPoll() {
+        clearTimeout(state.pollTimer);
+        state.pollTimer = null;
+
         const cfg = loadCfg();
         if (!cfg.token || !cfg.autoSync) return;
+        if (document.visibilityState !== 'visible') return;
 
-        const now = Date.now();
-        if (!isUserAct) {
-            if (now - state.lastPassivePushAt < PASSIVE_PUSH_INTERVAL_MS) return;
-            state.lastPassivePushAt = now;
-            clearTimeout(state.pushTimer);
-            state.pushTimer = setTimeout(() => {
-                state.pushFirstQueuedAt = 0;
-                syncNow('smart', true, { silentPoll: false });
-            }, 3000);
-            return;
+        let delay = clampPollInterval(cfg.pollIntervalMs);
+        if (state.backoffUntil && state.backoffUntil > Date.now()) {
+            delay = Math.max(delay, state.backoffUntil - Date.now());
         }
 
+        state.pollTimer = setTimeout(() => {
+            state.pollTimer = null;
+            if (
+                document.visibilityState === 'visible' &&
+                navigator.onLine &&
+                !state.syncing &&
+                !state.reloading &&
+                !state.pushTimer
+            ) {
+                const cur = loadCfg();
+                if (cur.token && cur.autoSync) {
+                    syncNow('smart', Boolean(cur.autoReload), { silentPoll: true });
+                    return;
+                }
+            }
+            scheduleNextPoll();
+        }, delay);
+    }
+
+    function scheduleAutoPush(isUserAct) {
+        const cfg = loadCfg();
+        if (!cfg.token || !cfg.autoSync || !isUserAct) return;
+
+        const now = Date.now();
         if (state.statusKind !== 'syncing') setStatus('pending', 'در حال ذخیره...');
         if (!state.pushFirstQueuedAt) state.pushFirstQueuedAt = now;
 
         const elapsed = now - state.pushFirstQueuedAt;
-        const waitMs = elapsed >= USER_PUSH_MAX_WAIT_MS ? 100 : USER_PUSH_DEBOUNCE_MS;
+        const waitMs = elapsed >= USER_PUSH_MAX_WAIT_MS ? 300 : USER_PUSH_DEBOUNCE_MS;
 
         clearTimeout(state.pushTimer);
         state.pushTimer = setTimeout(() => {
+            state.pushTimer = null;
             state.pushFirstQueuedAt = 0;
-            syncNow('smart', true, { silentPoll: false });
+            syncNow('smart', false, { silentPoll: false });
         }, waitMs);
     }
 
@@ -887,20 +1192,21 @@
         const cfg = loadCfg();
         if (!cfg.token || !cfg.gistId || !cfg.autoSync || !navigator.onLine || state.reloading) return;
         const meta = loadMeta();
-        const hasUserDirty = Object.keys(meta.keys).some(k => meta.keys[k] && meta.keys[k].dirtyUser);
-        if (!hasUserDirty) return;
+        if (!hasAnyDirtyUserKeys(meta)) return;
 
         try {
+            clearTimeout(state.pushTimer);
+            state.pushTimer = null;
             const payload = buildV2Payload(meta, collectLocalData(), null);
             updateTiloGist(cfg.token, cfg.gistId, payload, true).catch(() => {});
         } catch (_) {}
     }
 
-    /* ==================== LocalStorage Hook (No-Op Filter + Anti-Clobber) ==================== */
+    /* ==================== LocalStorage Hook (Whitelisted & No-Op Filtered) ==================== */
 
     function installStorageHook() {
         Storage.prototype.setItem = function (key, value) {
-            if (this === window.localStorage && !isExcludedKey(key)) {
+            if (this === window.localStorage && isSyncableKey(key)) {
                 if (state.reloading && !state.applyingRemote) return;
                 const strVal = String(value);
                 const oldVal = rawGet(key);
@@ -908,6 +1214,7 @@
 
                 if (!state.applyingRemote) {
                     if (oldVal === strVal) return res;
+                    if (strVal.length > MAX_SINGLE_KEY_BYTES) return res;
 
                     const isUserAct = isRecentUserGesture();
                     if (!isUserAct && state.remoteProtectedKeys[key]) return res;
@@ -922,7 +1229,7 @@
         };
 
         Storage.prototype.removeItem = function (key) {
-            if (this === window.localStorage && !isExcludedKey(key)) {
+            if (this === window.localStorage && isSyncableKey(key)) {
                 if (state.reloading && !state.applyingRemote) return;
                 const hadKey = rawGet(key) !== null;
                 const res = nativeRemoveItem.apply(this, arguments);
@@ -960,57 +1267,16 @@
         };
     }
 
-    /* ==================== Safe Overlay & Scroll Lock ==================== */
-
-    const scrollLock = { lockedByUs: false, y: 0, prev: null };
-
-    function lockBodyScroll() {
-        if (scrollLock.lockedByUs) return;
-        const body = document.body;
-        if (!body) return;
-        if (body.style.position === 'fixed' && body.dataset.tsyncLocked !== '1') return;
-
-        scrollLock.y = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
-        const bs = body.style;
-        scrollLock.prev = { position: bs.position, top: bs.top, left: bs.left, right: bs.right, width: bs.width, overflow: bs.overflow };
-        scrollLock.lockedByUs = true;
-        body.dataset.tsyncLocked = '1';
-        bs.position = 'fixed'; bs.top = `-${scrollLock.y}px`; bs.left = '0'; bs.right = '0'; bs.width = '100%'; bs.overflow = 'hidden';
-    }
-
-    function unlockBodyScroll() {
-        const body = document.body;
-        if (!body) return;
-        if (!scrollLock.lockedByUs && body.dataset.tsyncLocked !== '1') return;
-
-        const bs = body.style;
-        const p = scrollLock.prev;
-        const savedY = scrollLock.lockedByUs ? scrollLock.y : Math.abs(parseInt(bs.top || '0', 10) || 0);
-        scrollLock.lockedByUs = false;
-        scrollLock.prev = null;
-        delete body.dataset.tsyncLocked;
-
-        bs.position = p ? (p.position || '') : '';
-        bs.top = p ? (p.top || '') : '';
-        bs.left = p ? (p.left || '') : '';
-        bs.right = p ? (p.right || '') : '';
-        bs.width = p ? (p.width || '') : '';
-        bs.overflow = p ? (p.overflow || '') : '';
-
-        if (savedY > 0) {
-            try { window.scrollTo({ top: savedY, left: 0, behavior: 'instant' }); } catch (_) { window.scrollTo(0, savedY); }
-        }
-    }
+    /* ==================== Zero Body-Scroll-Lock Cleanup ==================== */
 
     function forceCleanup() {
         state.isOpen = false;
         const ov = document.getElementById('tsync-overlay');
         if (ov) ov.classList.remove('is-open');
         if (document.body) document.body.classList.remove('tsync-open');
-        unlockBodyScroll();
     }
 
-    /* ==================== Styles & UI ==================== */
+    /* ==================== Styles & Mobile-First RTL UI ==================== */
 
     function injectStyles() {
         if (document.getElementById('tsync-css')) return;
@@ -1038,13 +1304,14 @@
                 direction: rtl;
                 box-shadow: 0 3px 10px rgba(0,0,0,0.22);
                 touch-action: manipulation;
-                transition: transform 140ms ease, opacity 140ms ease;
+                transition: transform 140ms ease;
             }
             #tsync-pill:active { transform: scale(0.95); }
             #tsync-pill .ts-dot { width: 8px; height: 8px; border-radius: 50%; background: #84909D; flex-shrink: 0; }
             #tsync-pill[data-kind="synced"] .ts-dot { background: #24cc8f; }
             #tsync-pill[data-kind="syncing"] .ts-dot,
-            #tsync-pill[data-kind="pending"] .ts-dot { background: #D99158; }
+            #tsync-pill[data-kind="pending"] .ts-dot,
+            #tsync-pill[data-kind="backoff"] .ts-dot { background: #D99158; }
             #tsync-pill[data-kind="error"] .ts-dot { background: #ff6b6e; }
             body.tilo-theme-day #tsync-pill { background: var(--t-card, #FFFEFB); color: var(--t-text, #223027); border-color: var(--t-border, #D4DDD5); }
             body.thb-open #tsync-pill,
@@ -1061,21 +1328,27 @@
                 color: #E9EFEB;
                 border: 1px solid #5F987C;
                 border-radius: 12px;
-                padding: 8px 12px;
+                padding: 8px 11px;
                 font-family: Vazirmatn, Tahoma, system-ui, sans-serif;
                 font-size: 12px;
                 font-weight: 700;
                 direction: rtl;
                 display: none;
                 align-items: center;
-                gap: 10px;
+                gap: 8px;
                 box-shadow: 0 8px 24px rgba(0,0,0,0.35);
-                max-width: 92vw;
+                max-width: 94vw;
             }
             #tsync-banner.is-show { display: flex; }
-            #tsync-banner button {
+            body.tilo-theme-day #tsync-banner { background: #FFFEFB; color: #223027; border-color: #35634E; }
+            #tsync-banner .ts-b-apply {
                 border: none; background: #35634E; color: #fff; border-radius: 8px;
-                padding: 5px 10px; font-family: inherit; font-size: 11.5px; font-weight: 800; cursor: pointer;
+                padding: 5px 11px; font-family: inherit; font-size: 11.5px; font-weight: 800; cursor: pointer; white-space: nowrap;
+            }
+            #tsync-banner .ts-b-dismiss {
+                border: 1px solid rgba(158,176,165,0.35); background: transparent; color: inherit; border-radius: 7px;
+                width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center;
+                font-family: inherit; font-size: 14px; cursor: pointer; flex-shrink: 0;
             }
 
             #tsync-overlay {
@@ -1092,10 +1365,11 @@
                 --sy-danger-soft: var(--t-danger-soft, #3C2522);
                 position: fixed; inset: 0; z-index: 2147483080;
                 display: none !important; pointer-events: none !important; opacity: 0;
-                background: var(--t-overlay, rgba(8, 14, 11, 0.72));
+                background: var(--t-overlay, rgba(8, 14, 11, 0.70));
                 align-items: flex-end; justify-content: center;
                 direction: rtl; font-family: Vazirmatn, Tahoma, system-ui, -apple-system, sans-serif;
                 color: var(--sy-text);
+                overscroll-behavior: contain;
             }
             #tsync-overlay.is-open { display: flex !important; pointer-events: auto !important; opacity: 1; }
             @media (min-width: 640px) { #tsync-overlay { align-items: center; padding: 16px; } }
@@ -1113,38 +1387,49 @@
                 --sy-danger-soft: var(--t-danger-soft, #F8E9E5);
             }
             #tsync-overlay *, #tsync-overlay *::before, #tsync-overlay *::after { box-sizing: border-box; }
-            #tsync-overlay button, #tsync-overlay input { font-family: inherit; }
+            #tsync-overlay button, #tsync-overlay input, #tsync-overlay select { font-family: inherit; }
 
-            @keyframes tsyncPop { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+            @keyframes tsyncPop { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
             .tsync-panel {
-                width: 100%; max-width: 470px; max-height: 90dvh;
+                width: 100%; max-width: 460px; max-height: 88dvh;
                 background: var(--sy-card); border: 1px solid var(--sy-border);
                 border-radius: 18px 18px 0 0; overflow: hidden;
                 display: flex; flex-direction: column;
                 box-shadow: 0 14px 40px rgba(0,0,0,0.35);
-                animation: tsyncPop 160ms ease both;
+                animation: tsyncPop 150ms ease both;
             }
             @media (min-width: 640px) { .tsync-panel { border-radius: 16px; } }
-            .tsync-head { display: flex; align-items: center; justify-content: space-between; padding: 13px 16px; border-bottom: 1px solid var(--sy-border); }
-            .tsync-head h3 { margin: 0; font-size: 15.5px; font-weight: 800; display: flex; align-items: center; gap: 7px; }
+            .tsync-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--sy-border); }
+            .tsync-head h3 { margin: 0; font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 7px; }
             .tsync-x {
                 width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--sy-border);
                 background: var(--sy-inset); color: var(--sy-text);
                 display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
             }
-            .tsync-body { padding: 14px 16px 18px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; }
-            .tsync-box { background: var(--sy-inset); border: 1px solid var(--sy-border); border-radius: 12px; padding: 11px 12px; font-size: 12.5px; line-height: 1.7; }
-            .tsync-err { background: var(--sy-danger-soft); border: 1px solid var(--sy-danger); color: var(--sy-danger); border-radius: 10px; padding: 9px 11px; font-size: 12px; font-weight: 700; }
-            .tsync-label { display: block; font-size: 12px; font-weight: 700; color: var(--sy-muted); margin-bottom: 5px; }
-            .tsync-input {
-                width: 100%; min-height: 42px; padding: 9px 11px; border-radius: 10px;
-                border: 1px solid var(--sy-field-border); background: var(--sy-inset);
-                color: var(--sy-text); font-size: 13.5px; outline: none; direction: ltr;
+            .tsync-body {
+                padding: 13px 16px 18px; overflow-y: auto; overscroll-behavior: contain;
+                -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 10px;
             }
-            .tsync-input:focus { border-color: var(--sy-accent); }
+            .tsync-box { background: var(--sy-inset); border: 1px solid var(--sy-border); border-radius: 11px; padding: 10px 12px; font-size: 12px; line-height: 1.7; }
+            .tsync-err { background: var(--sy-danger-soft); border: 1px solid var(--sy-danger); color: var(--sy-danger); border-radius: 10px; padding: 9px 11px; font-size: 12px; font-weight: 700; line-height: 1.6; }
+            .tsync-label { display: block; font-size: 12px; font-weight: 700; color: var(--sy-muted); margin-bottom: 5px; }
+            .tsync-input, .tsync-select {
+                width: 100%; min-height: 40px; padding: 8px 11px; border-radius: 10px;
+                border: 1px solid var(--sy-field-border); background: var(--sy-inset);
+                color: var(--sy-text); font-size: 13px; outline: none;
+            }
+            .tsync-input { direction: ltr; }
+            .tsync-select { width: auto; min-height: 34px; padding: 4px 8px; font-size: 12px; font-weight: 700; }
+            .tsync-input:focus, .tsync-select:focus { border-color: var(--sy-accent); }
+            .tsync-toggle-row {
+                display: flex; align-items: center; justify-content: space-between; gap: 10px;
+                background: var(--sy-inset); border: 1px solid var(--sy-border);
+                border-radius: 11px; padding: 9px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+            }
+            .tsync-toggle-row input { width: 17px; height: 17px; accent-color: var(--sy-solid); cursor: pointer; flex-shrink: 0; }
             .tsync-btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
             .tsync-btn {
-                flex: 1; min-height: 42px; padding: 0 12px; border-radius: 10px;
+                flex: 1; min-height: 41px; padding: 0 12px; border-radius: 10px;
                 border: 1px solid var(--sy-border); background: var(--sy-inset); color: var(--sy-text);
                 font-size: 12.5px; font-weight: 800; cursor: pointer;
                 display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -1155,8 +1440,8 @@
             .tsync-btn:disabled { opacity: 0.55; cursor: default; }
             .tsync-meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
             .tsync-stat { background: var(--sy-inset); border: 1px solid var(--sy-border); border-radius: 10px; padding: 8px 10px; }
-            .tsync-stat span { display: block; font-size: 11px; color: var(--sy-muted); }
-            .tsync-stat strong { display: block; font-size: 12.5px; margin-top: 2px; color: var(--sy-text); }
+            .tsync-stat span { display: block; font-size: 10.8px; color: var(--sy-muted); }
+            .tsync-stat strong { display: block; font-size: 12.2px; margin-top: 2px; color: var(--sy-text); }
             .tsync-steps { margin: 4px 0 0; padding-right: 17px; font-size: 12px; color: var(--sy-muted); line-height: 1.75; }
             @media print { #tsync-pill, #tsync-overlay, #tsync-banner { display: none !important; } }
         `;
@@ -1178,15 +1463,23 @@
             b = document.createElement('div');
             b.id = 'tsync-banner';
             b.setAttribute('role', 'status');
-            b.innerHTML = '<span>تغییر جدید از دستگاه دیگر دریافت شد</span><button type="button" id="tsync-banner-btn">اعمال و تازه‌سازی</button>';
+            b.innerHTML = '<span class="ts-b-msg">تغییر از دستگاه دیگر — اعمال</span><button type="button" class="ts-b-apply" data-b-act="apply">اعمال</button><button type="button" class="ts-b-dismiss" data-b-act="dismiss" aria-label="بستن">×</button>';
             b.addEventListener('click', e => {
-                if (e.target && e.target.id === 'tsync-banner-btn') {
+                const btn = e.target.closest('[data-b-act]');
+                if (!btn) return;
+                const a = btn.getAttribute('data-b-act');
+                if (a === 'apply') {
                     state.reloading = true;
                     window.location.reload();
+                } else if (a === 'dismiss') {
+                    state.needsReloadBanner = false;
+                    renderReloadBanner();
                 }
             });
             document.body.appendChild(b);
         }
+        const msgEl = b.querySelector('.ts-b-msg');
+        if (msgEl) msgEl.textContent = 'تغییر از دستگاه دیگر — اعمال';
         b.classList.toggle('is-show', Boolean(state.needsReloadBanner));
     }
 
@@ -1217,13 +1510,14 @@
         ov.innerHTML = `
             <div class="tsync-panel">
                 <header class="tsync-head">
-                    <h3>${ICONS.cloud}<span>همگام‌سازی خودکار v2 (گیت‌هاب)</span></h3>
+                    <h3>${ICONS.cloud}<span>همگام‌سازی سبک v4 (گیت‌هاب)</span></h3>
                     <button type="button" class="tsync-x" data-ts-act="close" aria-label="بستن">${ICONS.close}</button>
                 </header>
                 <div class="tsync-body" id="tsync-body"></div>
             </div>
         `;
         ov.addEventListener('click', handleOverlayClick);
+        ov.addEventListener('change', handleOverlayChange);
         document.body.appendChild(ov);
         return ov;
     }
@@ -1239,8 +1533,8 @@
         const errHtml = state.lastError ? `<div class="tsync-err">${escapeHtml(state.lastError)}</div>` : '';
         const reloadHtml = state.needsReloadBanner
             ? `<div class="tsync-box" style="border-color:var(--sy-accent);">
-                تغییر جدیدی از دستگاه دیگر دریافت شده است. برای اعمال کامل روی تایمر و بخش‌های باز:
-                <div style="margin-top:8px;"><button type="button" class="tsync-btn is-primary" data-ts-act="reload">اعمال و تازه‌سازی صفحه</button></div>
+                تغییر جدید از دستگاه دیگر دریافت شد (${escapeHtml(state.pendingRemoteSummary || 'به‌روزرسانی آماده')}). برای نمایش کامل در همه بخش‌ها:
+                <div style="margin-top:8px;"><button type="button" class="tsync-btn is-primary" data-ts-act="reload">اعمال تغییرات</button></div>
                </div>`
             : '';
 
@@ -1250,7 +1544,7 @@
                 <div class="tsync-box">
                     <strong>فقط یک بار روی گوشی و لپ‌تاپ وارد کن:</strong>
                     <ol class="tsync-steps">
-                        <li>از صفحه <b>github.com/settings/tokens/new</b> یک توکن Classic بساز و <b>فقط تیک gist</b> را بزن.</li>
+                        <li>از <b>github.com/settings/tokens/new</b> یک توکن Classic بساز و <b>فقط تیک gist</b> را بزن.</li>
                         <li>همان توکن (<code>ghp_...</code>) را اینجا وارد کن.</li>
                     </ol>
                 </div>
@@ -1258,30 +1552,58 @@
                     <label class="tsync-label" for="tsync-token-in">توکن شخصی گیت‌هاب (فقط دسترسی gist)</label>
                     <input type="password" id="tsync-token-in" class="tsync-input" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx" autocomplete="off" />
                 </div>
-                <button type="button" class="tsync-btn is-primary" data-ts-act="connect" ${busy}>${ICONS.check}<span>اتصال و همگام‌سازی خودکار</span></button>
+                <button type="button" class="tsync-btn is-primary" data-ts-act="connect" ${busy}>${ICONS.check}<span>اتصال و همگام‌سازی</span></button>
             `;
         } else {
+            const pSec = Math.round(cfg.pollIntervalMs / 1000);
             body.innerHTML = `
                 ${errHtml}
                 ${reloadHtml}
                 <div class="tsync-meta-grid">
                     <div class="tsync-stat"><span>حساب متصل</span><strong>${escapeHtml(cfg.username || 'GitHub')}</strong></div>
-                    <div class="tsync-stat"><span>وضعیت فعلی</span><strong>${escapeHtml(state.statusText)}</strong></div>
-                    <div class="tsync-stat"><span>آخرین همگام‌سازی</span><strong>${escapeHtml(meta.lastSyncLabel || '—')}</strong></div>
-                    <div class="tsync-stat"><span>آخرین منبع تغییر</span><strong>${escapeHtml(meta.lastWriterLabel || `${localCount} کلید`)}</strong></div>
+                    <div class="tsync-stat"><span>آخرین sync موفق</span><strong>${escapeHtml(meta.lastSyncLabel || '—')}</strong></div>
+                    <div class="tsync-stat"><span>آخرین تغییر از</span><strong>${escapeHtml(meta.lastWriterLabel || '—')}</strong></div>
+                    <div class="tsync-stat"><span>داده همگام (${localCount} کلید)</span><strong>${escapeHtml(formatKB(state.lastPayloadBytes))}</strong></div>
                 </div>
-                <div class="tsync-box" style="font-size:12px;color:var(--sy-muted);">
-                    هر اقدام واقعی تو در کمتر از ۲ ثانیه ذخیره می‌شود و دستگاه دیگر هر ۱۰ ثانیه بررسی کرده و تغییرات (مثل بستن تایمر) را خودکار اعمال می‌کند بدون اینکه تیک پس‌زمینه داده جدید را برگرداند.
+
+                <label class="tsync-toggle-row">
+                    <span>رفرش خودکار پس از تغییر دستگاه دیگر (پیش‌فرض خاموش)</span>
+                    <input type="checkbox" id="tsync-auto-reload" ${cfg.autoReload ? 'checked' : ''} />
+                </label>
+
+                <div class="tsync-toggle-row" style="cursor:default;">
+                    <span>بازه بررسی خودکار در تب فعال</span>
+                    <select id="tsync-poll-select" class="tsync-select" aria-label="بازه بررسی خودکار">
+                        <option value="30000" ${pSec === 30 ? 'selected' : ''}>۳۰ ثانیه</option>
+                        <option value="45000" ${pSec === 45 ? 'selected' : ''}>۴۵ ثانیه (پیشنهادی)</option>
+                        <option value="60000" ${pSec === 60 ? 'selected' : ''}>۶۰ ثانیه</option>
+                        <option value="90000" ${pSec === 90 ? 'selected' : ''}>۹۰ ثانیه</option>
+                    </select>
                 </div>
-                <button type="button" class="tsync-btn is-primary" data-ts-act="sync-smart" ${busy}>${ICONS.sync}<span>همگام‌سازی هوشمند الان</span></button>
+
+                <button type="button" class="tsync-btn is-primary" data-ts-act="sync-smart" ${busy}>${ICONS.sync}<span>همگام الآن</span></button>
                 <div class="tsync-btn-row">
                     <button type="button" class="tsync-btn" data-ts-act="sync-push" ${busy}>${ICONS.up}<span>ارسال این دستگاه</span></button>
                     <button type="button" class="tsync-btn" data-ts-act="sync-pull" ${busy}>${ICONS.down}<span>دریافت از ابر</span></button>
                 </div>
                 <div class="tsync-btn-row" style="justify-content:flex-end;">
-                    <button type="button" class="tsync-btn is-danger" data-ts-act="disconnect" ${busy}>${ICONS.logout}<span>قطع اتصال این دستگاه</span></button>
+                    <button type="button" class="tsync-btn is-danger" data-ts-act="disconnect" ${busy}>${ICONS.logout}<span>قطع اتصال</span></button>
                 </div>
             `;
+        }
+    }
+
+    function handleOverlayChange(e) {
+        if (!e.target) return;
+        if (e.target.id === 'tsync-auto-reload') {
+            const cfg = loadCfg();
+            cfg.autoReload = Boolean(e.target.checked);
+            saveCfg(cfg);
+        } else if (e.target.id === 'tsync-poll-select') {
+            const cfg = loadCfg();
+            cfg.pollIntervalMs = clampPollInterval(e.target.value);
+            saveCfg(cfg);
+            scheduleNextPoll();
         }
     }
 
@@ -1306,31 +1628,46 @@
                 return;
             }
             state.etag = '';
-            saveCfg({ token, gistId: '', username: '', autoSync: true, autoReload: true });
-            const ok = await syncNow('smart', true);
+            resetBackoff();
+            saveCfg({
+                token,
+                gistId: '',
+                username: '',
+                autoSync: true,
+                autoReload: false,
+                pollIntervalMs: DEFAULT_POLL_INTERVAL_MS
+            });
+            const ok = await syncNow('smart', false);
             if (!ok && (state.lastError.includes('401') || state.lastError.includes('403'))) {
-                saveCfg({ token: '', gistId: '', username: '', autoSync: true, autoReload: true });
+                saveCfg({ token: '', gistId: '', username: '', autoSync: true, autoReload: false, pollIntervalMs: DEFAULT_POLL_INTERVAL_MS });
                 renderModalBody();
             }
         } else if (act === 'sync-smart') {
             state.etag = '';
-            await syncNow('smart', true);
+            resetBackoff();
+            await syncNow('smart', false);
         } else if (act === 'sync-push') {
             if (window.confirm('اطلاعات فعلی همین دستگاه جایگزین نسخه ابری شود؟')) {
                 state.etag = '';
+                resetBackoff();
                 await syncNow('push', false);
             }
         } else if (act === 'sync-pull') {
             if (window.confirm('آخرین نسخه ابری جایگزین اطلاعات فعلی این دستگاه شود؟')) {
                 state.etag = '';
-                await syncNow('pull', true);
+                resetBackoff();
+                await syncNow('pull', false);
             }
         } else if (act === 'disconnect') {
             if (window.confirm('اتصال این دستگاه قطع شود؟ (اطلاعاتت پاک نمی‌شود)')) {
                 clearTimeout(state.pushTimer);
+                clearTimeout(state.pollTimer);
+                state.pushTimer = null;
+                state.pollTimer = null;
                 state.etag = '';
+                resetBackoff();
                 state.remoteProtectedKeys = {};
-                saveCfg({ token: '', gistId: '', username: '', autoSync: true, autoReload: true });
+                saveCfg({ token: '', gistId: '', username: '', autoSync: true, autoReload: false, pollIntervalMs: DEFAULT_POLL_INTERVAL_MS });
                 rawRemove(META_KEY);
                 state.needsReloadBanner = false;
                 renderReloadBanner();
@@ -1346,7 +1683,6 @@
             injectStyles();
             const ov = ensureOverlay();
             state.isOpen = true;
-            lockBodyScroll();
             ov.classList.add('is-open');
             if (document.body) document.body.classList.add('tsync-open');
             renderModalBody();
@@ -1357,29 +1693,41 @@
     }
 
     function close() {
-        try {
-            state.isOpen = false;
-            const ov = document.getElementById('tsync-overlay');
-            if (ov) ov.classList.remove('is-open');
-            if (document.body) document.body.classList.remove('tsync-open');
-        } finally {
-            unlockBodyScroll();
-        }
+        state.isOpen = false;
+        const ov = document.getElementById('tsync-overlay');
+        if (ov) ov.classList.remove('is-open');
+        if (document.body) document.body.classList.remove('tsync-open');
     }
 
     window.tiloSync = {
         open,
         close,
-        syncNow: () => { state.etag = ''; return syncNow('smart', true); },
-        pushNow: () => { state.etag = ''; return syncNow('push', false); },
-        pullNow: () => { state.etag = ''; return syncNow('pull', true); },
+        syncNow: () => { state.etag = ''; resetBackoff(); return syncNow('smart', false); },
+        pushNow: () => { state.etag = ''; resetBackoff(); return syncNow('push', false); },
+        pullNow: () => { state.etag = ''; resetBackoff(); return syncNow('pull', false); },
         forceCleanup
     };
 
-    /* ==================== Boot ==================== */
+    /* ==================== Lazy Boot (Zero First-Paint Blocking) ==================== */
 
     function markUserGesture() {
         state.lastUserGestureAt = Date.now();
+    }
+
+    function scheduleIdleInitialSync() {
+        const run = () => {
+            const cfg = loadCfg();
+            if (cfg.token && cfg.autoSync && document.visibilityState === 'visible') {
+                syncNow('smart', Boolean(cfg.autoReload), { silentPoll: true });
+            } else {
+                scheduleNextPoll();
+            }
+        };
+        if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(run, { timeout: 2200 });
+        } else {
+            setTimeout(run, 1200);
+        }
     }
 
     function boot() {
@@ -1387,7 +1735,7 @@
             injectStyles();
             forceCleanup();
 
-            ['pointerdown', 'keydown', 'touchstart', 'click'].forEach(ev => {
+            ['pointerdown', 'keydown', 'touchstart', 'click', 'input'].forEach(ev => {
                 window.addEventListener(ev, markUserGesture, { capture: true, passive: true });
             });
 
@@ -1398,10 +1746,10 @@
 
             const cfg = loadCfg();
             if (cfg.token) {
-                setStatus('synced', 'همگام ✓');
-                syncNow('smart', true);
+                setStatus('synced', 'همگام ✓', '');
+                scheduleIdleInitialSync();
             } else {
-                setStatus('idle', 'اتصال ابر');
+                setStatus('idle', 'اتصال ابر', '');
             }
         } catch (err) {
             console.error('[tilo-sync] boot error:', err);
@@ -1414,31 +1762,35 @@
 
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'hidden') {
+                clearTimeout(state.pollTimer);
+                state.pollTimer = null;
                 flushPendingOnExit();
             } else if (document.visibilityState === 'visible') {
                 const cfg = loadCfg();
-                if (cfg.token && cfg.autoSync) syncNow('smart', true, { silentPoll: true });
+                if (cfg.token && cfg.autoSync) {
+                    if (!state.pushTimer) {
+                        syncNow('smart', Boolean(cfg.autoReload), { silentPoll: true });
+                    } else {
+                        scheduleNextPoll();
+                    }
+                }
             }
         });
 
         window.addEventListener('pagehide', flushPendingOnExit);
 
         window.addEventListener('online', () => {
+            resetBackoff();
             const cfg = loadCfg();
-            if (cfg.token && cfg.autoSync) syncNow('smart', true);
+            if (cfg.token && cfg.autoSync) syncNow('smart', false, { silentPoll: true });
         });
 
         window.addEventListener('offline', () => {
+            clearTimeout(state.pollTimer);
+            state.pollTimer = null;
             const cfg = loadCfg();
             if (cfg.token) setStatus('offline', 'آفلاین');
         });
-
-        setInterval(() => {
-            if (document.visibilityState === 'visible' && navigator.onLine && !state.syncing && !state.reloading) {
-                const cfg = loadCfg();
-                if (cfg.token && cfg.autoSync) syncNow('smart', true, { silentPoll: true });
-            }
-        }, AUTO_POLL_INTERVAL_MS);
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
