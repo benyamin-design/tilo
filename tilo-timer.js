@@ -1,12 +1,11 @@
 /**
- * tilo | ماژول «تایمر تمرکز» — نسخه v1 (2026 Calm Redesign)
+ * tilo | ماژول «تایمر تمرکز» — نسخه v2 (Soft Matte Glass + No-Break + Web Lock-Screen)
  * ---------------------------------------------------------------
- * - حفظ کامل کلیدهای localStorage: sp_pro_parts (بدون تغییر نام و بدون پاک کردن داده)
- * - سازگار با Vue 3 (window.TiloPlus.vueState.parts / reloadParts) و رویدادهای tilo-martell.js
- * - پومودورو (تمرکز/استراحت/دورها) + آزاد (معکوس/پیش‌رونده + هدف) + انتخاب پارت امروز با یک ضربه
- * - حالت‌های کامل: idle | running | paused | finished | empty | error
- * - اعداد ساعت و شمارنده‌ها همیشه انگلیسی (0-9) | RTL فارسی | تم روز و شب (--t-*)
- * - IIFE خالص، بدون وابستگی، مینیمال و آرام (حرکت 160–280ms بدون bounce + prefers-reduced-motion)
+ * - حفظ کامل کلیدهای localStorage: sp_pro_parts، tilo_martell_planner، tilo_timer_session_v1، tilo_timer_prefs_v1
+ * - سازگار با Vue 3 (window.TiloPlus.vueState.parts / reloadParts) و رویدادهای tilo-martell.js و tilo-sync.js
+ * - سه حالت شفاف: پومودورو | بدون استراحت (فقط تمرکز) | آزاد (معکوس/پیش‌رونده)
+ * - امکانات واقعی وب برای قفل صفحه: Screen Wake Lock + Notification (با مجوز و Pause/Open) + Media Session
+ * - طراحی آرام ۲۰۲۶ (Soft Matte Glass)، حلقه ساعت به عنوان لنگر بصری، اعداد انگلیسی (0-9)، تم روز و شب (--t-*)
  */
 (function () {
     'use strict';
@@ -21,11 +20,14 @@
     const SESSION_KEY = 'tilo_timer_session_v1';
     const PREFS_KEY = 'tilo_timer_prefs_v1';
 
-    const RING_R = 104;
-    const RING_C = 2 * Math.PI * RING_R; // ~653.45
+    const RING_SIZE = 264;
+    const RING_CX = 132;
+    const RING_R = 112;
+    const RING_C = 2 * Math.PI * RING_R;
 
     const DEFAULT_PREFS = {
         mode: 'pomodoro',         // 'pomodoro' | 'free'
+        noBreak: false,           // حالت بدون استراحت: بعد از تمرکز مستقیم به اتمام می‌رود
         freeDir: 'countdown',     // 'countdown' | 'countup'
         focusMin: 25,
         shortBreakMin: 5,
@@ -33,7 +35,10 @@
         roundsTotal: 4,
         freeTargetMin: 45,
         soundEnabled: true,
-        autoNextBreak: false
+        autoNextBreak: false,
+        wakeLockEnabled: true,
+        lockNotifEnabled: false,
+        mediaSessionEnabled: true
     };
 
     const POMO_PRESETS = [
@@ -43,20 +48,21 @@
         { label: '15 / 3', focus: 15, brk: 3, longBrk: 10, rounds: 4 }
     ];
 
+    const FOCUS_ONLY_PRESETS = [25, 40, 50, 60, 90];
     const FREE_PRESETS = [20, 30, 45, 60, 90];
 
-    /* ==================== آیکن‌های SVG مینیمال (بدون ایموجی تزئینی) ==================== */
+    /* ==================== آیکن‌های SVG دقیق و مینیمال ==================== */
 
     const ICONS = {
-        play: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.6v12.8c0 .8.9 1.3 1.6.9l10.2-6.4c.6-.4.6-1.4 0-1.8L9.6 4.7C8.9 4.3 8 4.8 8 5.6z"/></svg>',
-        pause: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4.5" height="14" rx="1.5"/><rect x="13.5" y="5" width="4.5" height="14" rx="1.5"/></svg>',
-        check: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>',
-        checkLg: '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>',
-        plus: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
-        x: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>',
-        sliders: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2.2" fill="currentColor"/><circle cx="15" cy="17" r="2.2" fill="currentColor"/></svg>',
-        clock: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
-        skip: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>'
+        play: '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.6v12.8c0 .8.9 1.3 1.6.9l10.2-6.4c.6-.4.6-1.4 0-1.8L9.6 4.7C8.9 4.3 8 4.8 8 5.6z"/></svg>',
+        pause: '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4.4" height="14" rx="1.4"/><rect x="13.6" y="5" width="4.4" height="14" rx="1.4"/></svg>',
+        check: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>',
+        checkLg: '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>',
+        plus: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+        x: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>',
+        sliders: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2.2" fill="currentColor"/><circle cx="15" cy="17" r="2.2" fill="currentColor"/></svg>',
+        skip: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>',
+        lock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>'
     };
 
     /* ==================== ابزارهای عدد انگلیسی، زمان و HTML ==================== */
@@ -122,15 +128,34 @@
         return `${pad2(mins)}:${pad2(secs)}`;
     }
 
-    function fmtMinutesShort(mins) {
-        const m = Math.max(0, Math.round(Number(mins) || 0));
-        if (m < 60) return `${m}m`;
-        const h = Math.floor(m / 60);
-        const r = m % 60;
-        return r > 0 ? `${h}h ${r}m` : `${h}h`;
+    /* ==================== تولید خطوط دقیق ۶۰ تایی دور حلقه (یک بار در حافظه) ==================== */
+
+    const DIAL_TICKS_SVG = (function () {
+        let out = '';
+        for (let i = 0; i < 60; i++) {
+            const angle = (i * 6) * (Math.PI / 180);
+            const isMajor = i % 5 === 0;
+            const rOuter = RING_R - 9;
+            const rInner = isMajor ? RING_R - 15 : RING_R - 12;
+            const x1 = (RING_CX + rInner * Math.cos(angle)).toFixed(2);
+            const y1 = (RING_CX + rInner * Math.sin(angle)).toFixed(2);
+            const x2 = (RING_CX + rOuter * Math.cos(angle)).toFixed(2);
+            const y2 = (RING_CX + rOuter * Math.sin(angle)).toFixed(2);
+            out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="ttm-tick ${isMajor ? 'is-major' : ''}" />`;
+        }
+        return out;
+    })();
+
+    function getRingDotCoords(progress) {
+        const clamped = Math.max(0, Math.min(1, Number(progress) || 0));
+        const rad = (clamped * 360 - 90) * (Math.PI / 180);
+        return {
+            x: (RING_CX + RING_R * Math.cos(rad)).toFixed(2),
+            y: (RING_CX + RING_R * Math.sin(rad)).toFixed(2)
+        };
     }
 
-    /* ==================== صدای ملایم اتمام فاز (Web Audio بدون فایل خارجی) ==================== */
+    /* ==================== صدای ملایم اتمام فاز (Web Audio) ==================== */
 
     function playCalmChime() {
         if (!state.prefs.soundEnabled) return;
@@ -139,25 +164,323 @@
             if (!Ctx) return;
             const ctx = new Ctx();
             const now = ctx.currentTime;
-            const notes = [523.25, 659.25]; // C5 -> E5 آرام و ملایم
+            const notes = [523.25, 659.25];
             notes.forEach((freq, idx) => {
                 const osc = ctx.createOscillator();
                 const gain = ctx.createGain();
                 osc.type = 'sine';
                 osc.frequency.setValueAtTime(freq, now + idx * 0.16);
                 gain.gain.setValueAtTime(0.001, now + idx * 0.16);
-                gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.16 + 0.03);
-                gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.16 + 0.42);
+                gain.gain.exponentialRampToValueAtTime(0.075, now + idx * 0.16 + 0.03);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.16 + 0.44);
                 osc.connect(gain);
                 gain.connect(ctx.destination);
                 osc.start(now + idx * 0.16);
-                osc.stop(now + idx * 0.16 + 0.45);
+                osc.stop(now + idx * 0.16 + 0.46);
             });
             setTimeout(() => { try { ctx.close(); } catch (_) {} }, 900);
         } catch (_) {}
     }
 
-    /* ==================== خواندن و نوشتن پارت‌ها (sp_pro_parts بدون تغییر کلید) ==================== */
+    /* ==================== امکانات واقعی وب برای قفل صفحه (Wake Lock + Notification + Media Session) ==================== */
+
+    const webLock = {
+        wakeSentinel: null,
+        wakeSupported: Boolean(typeof navigator !== 'undefined' && 'wakeLock' in navigator),
+        notifSupported: Boolean(typeof window !== 'undefined' && 'Notification' in window),
+        mediaSupported: Boolean(typeof navigator !== 'undefined' && 'mediaSession' in navigator),
+        activeNotif: null,
+        lastNotifUpdateAt: 0,
+        silentAudio: null,
+        silentUrl: '',
+        artworkUrl: ''
+    };
+
+    function getNotifPermission() {
+        if (!webLock.notifSupported) return 'unsupported';
+        try { return Notification.permission || 'default'; } catch (_) { return 'unsupported'; }
+    }
+
+    async function requestWakeLockSafe() {
+        if (!webLock.wakeSupported || !state.prefs.wakeLockEnabled) return;
+        if (state.status !== 'running' || document.visibilityState !== 'visible') return;
+        if (webLock.wakeSentinel && !webLock.wakeSentinel.released) return;
+        try {
+            webLock.wakeSentinel = await navigator.wakeLock.request('screen');
+            webLock.wakeSentinel.addEventListener('release', () => {
+                webLock.wakeSentinel = null;
+            });
+        } catch (_) {}
+    }
+
+    async function releaseWakeLockSafe() {
+        if (!webLock.wakeSentinel) return;
+        try { await webLock.wakeSentinel.release(); } catch (_) {}
+        webLock.wakeSentinel = null;
+    }
+
+    function buildSilentWavUrl() {
+        if (webLock.silentUrl) return webLock.silentUrl;
+        try {
+            // 1 second of 8kHz 8-bit mono silence (unsigned PCM 0x80)
+            const sampleRate = 8000;
+            const numSamples = sampleRate;
+            const buf = new ArrayBuffer(44 + numSamples);
+            const v = new DataView(buf);
+            const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
+            writeStr(0, 'RIFF');
+            v.setUint32(4, 36 + numSamples, true);
+            writeStr(8, 'WAVE');
+            writeStr(12, 'fmt ');
+            v.setUint32(16, 16, true);
+            v.setUint16(20, 1, true);
+            v.setUint16(22, 1, true);
+            v.setUint32(24, sampleRate, true);
+            v.setUint32(28, sampleRate, true);
+            v.setUint16(32, 1, true);
+            v.setUint16(34, 8, true);
+            writeStr(36, 'data');
+            v.setUint32(40, numSamples, true);
+            new Uint8Array(buf, 44).fill(128);
+            webLock.silentUrl = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+            return webLock.silentUrl;
+        } catch (_) {
+            return '';
+        }
+    }
+
+    function buildMediaArtworkUrl() {
+        if (webLock.artworkUrl) return webLock.artworkUrl;
+        try {
+            const c = document.createElement('canvas');
+            c.width = 192;
+            c.height = 192;
+            const ctx = c.getContext('2d');
+            if (!ctx) return '';
+            ctx.fillStyle = '#18241e';
+            ctx.fillRect(0, 0, 192, 192);
+            ctx.strokeStyle = '#6fb892';
+            ctx.lineWidth = 10;
+            ctx.beginPath();
+            ctx.arc(96, 96, 56, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = '#eef4ef';
+            ctx.font = '700 34px system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('tilo', 96, 98);
+            webLock.artworkUrl = c.toDataURL('image/png');
+            return webLock.artworkUrl;
+        } catch (_) {
+            return '';
+        }
+    }
+
+    function ensureSilentAudio() {
+        if (webLock.silentAudio) return webLock.silentAudio;
+        const url = buildSilentWavUrl();
+        if (!url) return null;
+        try {
+            const a = new Audio(url);
+            a.loop = true;
+            a.volume = 0.01;
+            a.setAttribute('playsinline', '');
+            webLock.silentAudio = a;
+            return a;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function bindMediaSessionHandlers() {
+        if (!webLock.mediaSupported) return;
+        const safeSet = (action, fn) => {
+            try { navigator.mediaSession.setActionHandler(action, fn); } catch (_) {}
+        };
+        safeSet('play', () => {
+            if (state.status === 'paused') resumeSession();
+            else if (state.status === 'idle') startSession();
+        });
+        safeSet('pause', () => {
+            if (state.status === 'running') pauseSession();
+        });
+        safeSet('stop', () => {
+            if (state.status === 'running' || state.status === 'paused') finishSession(false);
+        });
+    }
+
+    function syncMediaSession(fromUserGesture) {
+        if (!webLock.mediaSupported) return;
+        const active = (state.status === 'running' || state.status === 'paused') && state.prefs.mediaSessionEnabled;
+
+        if (!active) {
+            if (webLock.silentAudio) {
+                try { webLock.silentAudio.pause(); } catch (_) {}
+            }
+            try {
+                navigator.mediaSession.playbackState = 'none';
+                navigator.mediaSession.metadata = null;
+            } catch (_) {}
+            return;
+        }
+
+        const audio = ensureSilentAudio();
+        if (audio) {
+            if (state.status === 'running') {
+                if (fromUserGesture || audio.paused) {
+                    const p = audio.play();
+                    if (p && typeof p.catch === 'function') p.catch(() => {});
+                }
+            } else {
+                try { audio.pause(); } catch (_) {}
+            }
+        }
+
+        try {
+            const part = getSelectedPartObj();
+            const sessionTitle = part ? getPartTitle(part) : (state.freeTitle.trim() || 'تمرکز آزاد');
+            const phaseLabel = getShortPhaseLabel();
+            const clockStr = formatTimerSeconds(getDisplaySeconds());
+            const art = buildMediaArtworkUrl();
+            if (typeof MediaMetadata !== 'undefined') {
+                navigator.mediaSession.metadata = new MediaMetadata({
+                    title: `${clockStr} · ${sessionTitle}`,
+                    artist: phaseLabel,
+                    album: 'tilo Focus',
+                    artwork: art ? [{ src: art, sizes: '192x192', type: 'image/png' }] : []
+                });
+            }
+            navigator.mediaSession.playbackState = state.status === 'running' ? 'playing' : 'paused';
+
+            if (!isCountUpActive() && typeof navigator.mediaSession.setPositionState === 'function' && state.totalSec > 0) {
+                navigator.mediaSession.setPositionState({
+                    duration: Math.max(1, state.totalSec),
+                    playbackRate: state.status === 'running' ? 1 : 0,
+                    position: Math.max(0, Math.min(state.totalSec, state.elapsedSec))
+                });
+            }
+        } catch (_) {}
+    }
+
+    async function closeTimerNotifications() {
+        if (webLock.activeNotif) {
+            try { webLock.activeNotif.close(); } catch (_) {}
+            webLock.activeNotif = null;
+        }
+        try {
+            if ('serviceWorker' in navigator) {
+                const reg = await navigator.serviceWorker.getRegistration();
+                if (reg && typeof reg.getNotifications === 'function') {
+                    const list = await reg.getNotifications({ tag: 'tilo-focus-timer' });
+                    list.forEach(n => { try { n.close(); } catch (_) {} });
+                }
+            }
+        } catch (_) {}
+    }
+
+    async function syncLockNotification(forceNow, completionText) {
+        if (!webLock.notifSupported || getNotifPermission() !== 'granted') return;
+
+        if (completionText) {
+            await closeTimerNotifications();
+            try {
+                if ('serviceWorker' in navigator) {
+                    const reg = await navigator.serviceWorker.getRegistration();
+                    if (reg && typeof reg.showNotification === 'function') {
+                        await reg.showNotification('tilo · پایان فاز تمرکز', {
+                            body: completionText,
+                            tag: 'tilo-focus-done',
+                            renotify: true,
+                            silent: !state.prefs.soundEnabled,
+                            actions: [{ action: 'open', title: 'باز کردن' }]
+                        });
+                        return;
+                    }
+                }
+                const n = new Notification('tilo · پایان فاز تمرکز', {
+                    body: completionText,
+                    tag: 'tilo-focus-done',
+                    silent: !state.prefs.soundEnabled
+                });
+                n.onclick = () => { try { window.focus(); } catch (_) {} n.close(); };
+            } catch (_) {}
+            return;
+        }
+
+        const shouldShow = state.prefs.lockNotifEnabled && (state.status === 'running' || state.status === 'paused');
+        if (!shouldShow) {
+            await closeTimerNotifications();
+            return;
+        }
+
+        const now = Date.now();
+        if (!forceNow && (now - webLock.lastNotifUpdateAt) < 55000) return;
+        webLock.lastNotifUpdateAt = now;
+
+        const part = getSelectedPartObj();
+        const sessionTitle = part ? getPartTitle(part) : (state.freeTitle.trim() || 'تمرکز آزاد');
+        const clockStr = formatTimerSeconds(getDisplaySeconds());
+        const phaseText = getShortPhaseLabel();
+        const title = `${clockStr} — ${sessionTitle}`;
+        const body = `${phaseText} · تمرکز ثبت‌شده: ${getCurrentFocusMinutes()}m`;
+
+        try {
+            if ('serviceWorker' in navigator) {
+                const reg = await navigator.serviceWorker.getRegistration();
+                if (reg && typeof reg.showNotification === 'function') {
+                    await reg.showNotification(title, {
+                        body,
+                        tag: 'tilo-focus-timer',
+                        renotify: false,
+                        silent: true,
+                        data: { source: 'tilo-timer' },
+                        actions: [
+                            { action: state.status === 'running' ? 'pause' : 'resume', title: state.status === 'running' ? 'مکث' : 'ادامه' },
+                            { action: 'open', title: 'باز کردن' }
+                        ]
+                    });
+                    return;
+                }
+            }
+            const notif = new Notification(title, {
+                body,
+                tag: 'tilo-focus-timer',
+                silent: true
+            });
+            notif.onclick = () => {
+                try { window.focus(); } catch (_) {}
+            };
+            webLock.activeNotif = notif;
+        } catch (_) {}
+    }
+
+    async function requestNotificationPermissionFromUser() {
+        if (!webLock.notifSupported) {
+            showInlineNotice('این مرورگر از اعلان وب پشتیبانی نمی‌کند');
+            return false;
+        }
+        try {
+            const res = await Notification.requestPermission();
+            if (res === 'granted') {
+                state.prefs.lockNotifEnabled = true;
+                savePrefs();
+                renderSettingsSheet();
+                if (state.status === 'running' || state.status === 'paused') syncLockNotification(true);
+                showInlineNotice('اعلان قفل صفحه فعال شد');
+                return true;
+            }
+            state.prefs.lockNotifEnabled = false;
+            savePrefs();
+            renderSettingsSheet();
+            showInlineNotice(res === 'denied' ? 'مجوز اعلان رد شد؛ از تنظیمات مرورگر فعال کن' : 'مجوز اعلان تأیید نشد');
+            return false;
+        } catch (_) {
+            showInlineNotice('درخواست مجوز اعلان ناموفق بود');
+            return false;
+        }
+    }
+
+    /* ==================== خواندن و نوشتن پارت‌ها (sp_pro_parts) ==================== */
 
     function readAllParts() {
         try {
@@ -212,7 +535,6 @@
             return !isPartDone(p);
         });
 
-        // پارت‌های انجام‌نشده اول، انجام‌شده‌ها پایین‌تر
         return todayList.sort((a, b) => Number(isPartDone(a)) - Number(isPartDone(b)));
     }
 
@@ -278,7 +600,6 @@
             }
         }
 
-        // تمرکز آزاد بدون پارت: ثبت به عنوان یک پارت تکمیل‌شده در صف امروز
         const todayISO = getTehranTodayISO();
         const todayFa = getTehranTodayFa();
         const cleanTitle = String(freeTitle || '').trim() || 'تمرکز آزاد';
@@ -302,7 +623,7 @@
         return writeAllParts([newPart, ...all]);
     }
 
-    /* ==================== تنظیمات و بازیابی جلسه (مقاوم در برابر قفل صفحه) ==================== */
+    /* ==================== تنظیمات و بازیابی جلسه ==================== */
 
     function loadPrefs() {
         try {
@@ -314,6 +635,7 @@
             };
             return {
                 mode: p.mode === 'free' ? 'free' : 'pomodoro',
+                noBreak: Boolean(p.noBreak),
                 freeDir: p.freeDir === 'countup' ? 'countup' : 'countdown',
                 focusMin: clamp(p.focusMin, 5, 180, DEFAULT_PREFS.focusMin),
                 shortBreakMin: clamp(p.shortBreakMin, 1, 60, DEFAULT_PREFS.shortBreakMin),
@@ -321,7 +643,10 @@
                 roundsTotal: clamp(p.roundsTotal, 1, 10, DEFAULT_PREFS.roundsTotal),
                 freeTargetMin: clamp(p.freeTargetMin, 5, 300, DEFAULT_PREFS.freeTargetMin),
                 soundEnabled: p.soundEnabled !== false,
-                autoNextBreak: Boolean(p.autoNextBreak)
+                autoNextBreak: Boolean(p.autoNextBreak),
+                wakeLockEnabled: p.wakeLockEnabled !== false,
+                lockNotifEnabled: Boolean(p.lockNotifEnabled && getNotifPermission() === 'granted'),
+                mediaSessionEnabled: p.mediaSessionEnabled !== false
             };
         } catch (_) {
             return { ...DEFAULT_PREFS };
@@ -334,7 +659,7 @@
 
     function getPhaseTotalSec(mode, phase, prefs, round) {
         if (mode === 'pomodoro') {
-            if (phase === 'break') {
+            if (phase === 'break' && !prefs.noBreak) {
                 const isLong = round > 0 && (round % prefs.roundsTotal === 0);
                 return (isLong ? prefs.longBreakMin : prefs.shortBreakMin) * 60;
             }
@@ -352,7 +677,7 @@
         status: 'idle',           // 'idle' | 'running' | 'paused' | 'finished'
         phase: 'focus',           // 'focus' | 'break'
         round: 1,
-        selectedPartId: null,     // null => تمرکز آزاد
+        selectedPartId: null,
         freeTitle: '',
         totalSec: getPhaseTotalSec(initialPrefs.mode, 'focus', initialPrefs, 1),
         elapsedSec: 0,
@@ -365,7 +690,7 @@
         showCompletedParts: false,
         savedFeedback: '',
         errorMsg: '',
-        lastFinishedInfo: null,   // { startedAt, focusMin, pauseCount, partId, partTitle, saved }
+        lastFinishedInfo: null,
         tickInterval: null
     };
 
@@ -399,7 +724,7 @@
             if (!['idle', 'running', 'paused', 'finished'].includes(s.status)) return;
 
             state.status = s.status;
-            state.phase = s.phase === 'break' ? 'break' : 'focus';
+            state.phase = (s.phase === 'break' && !state.prefs.noBreak) ? 'break' : 'focus';
             state.round = Math.max(1, Number(s.round) || 1);
             state.selectedPartId = s.selectedPartId ?? null;
             state.freeTitle = String(s.freeTitle || '');
@@ -414,16 +739,24 @@
             if (state.status === 'running' && state.lastTickAt > 0) {
                 const delta = Math.max(0, Math.floor((Date.now() - state.lastTickAt) / 1000));
                 applyElapsedDelta(delta);
-                if (state.status === 'running') startTickLoop();
+                if (state.status === 'running') {
+                    startTickLoop();
+                    requestWakeLockSafe();
+                }
             }
         } catch (_) {}
     }
 
-    /* ==================== منطق تایمر (دقیق با ساعت سیستم) ==================== */
+    /* ==================== منطق تایمر ==================== */
 
     function getSelectedPartObj() {
         if (state.selectedPartId === null || state.selectedPartId === undefined) return null;
         return readAllParts().find(p => p && String(p.id) === String(state.selectedPartId)) || null;
+    }
+
+    function getActiveModeKey() {
+        if (state.prefs.mode === 'free') return 'free';
+        return state.prefs.noBreak ? 'nobreak' : 'pomodoro';
     }
 
     function isCountUpActive() {
@@ -443,6 +776,21 @@
 
     function getCurrentFocusMinutes() {
         return Math.floor(state.focusAccumSec / 60);
+    }
+
+    function getShortPhaseLabel() {
+        if (state.status === 'finished') return 'پایان جلسه';
+        const modeKey = getActiveModeKey();
+        if (state.status === 'paused') {
+            if (modeKey === 'pomodoro') return `متوقف · ${state.phase === 'break' ? 'استراحت' : 'تمرکز'} ${state.round}/${state.prefs.roundsTotal}`;
+            if (modeKey === 'nobreak') return 'متوقف · بدون استراحت';
+            return 'متوقف · آزاد';
+        }
+        if (modeKey === 'pomodoro') {
+            return `${state.phase === 'break' ? 'استراحت' : 'تمرکز'} · دور ${state.round} از ${state.prefs.roundsTotal}`;
+        }
+        if (modeKey === 'nobreak') return 'تمرکز پیوسته · بدون استراحت';
+        return isCountUpActive() ? `آزاد پیش‌رونده · هدف ${state.prefs.freeTargetMin}m` : `آزاد معکوس · هدف ${state.prefs.freeTargetMin}m`;
     }
 
     function stopTickLoop() {
@@ -476,11 +824,16 @@
 
     function handlePhaseCompleted() {
         playCalmChime();
-        try { if (navigator.vibrate) navigator.vibrate([40, 60, 40]); } catch (_) {}
+        try { if (navigator.vibrate) navigator.vibrate([35, 55, 35]); } catch (_) {}
+
+        // حالت بدون استراحت: هرگز وارد فاز break نشو -> مستقیم پایان جلسه
+        if (state.prefs.mode === 'pomodoro' && state.prefs.noBreak) {
+            finishSession(true);
+            return;
+        }
 
         if (state.prefs.mode === 'pomodoro') {
             if (state.phase === 'focus') {
-                // پایان فاز تمرکز در پومودورو -> اگر آخرین دور بود، پایان جلسه؛ وگرنه رفتن به استراحت
                 if (state.round >= state.prefs.roundsTotal) {
                     finishSession(true);
                     return;
@@ -491,31 +844,37 @@
                 if (state.prefs.autoNextBreak) {
                     state.lastTickAt = Date.now();
                     persistSession();
+                    syncMediaSession(false);
+                    syncLockNotification(true);
                     renderAll();
                 } else {
                     stopTickLoop();
                     state.status = 'paused';
+                    releaseWakeLockSafe();
                     persistSession();
+                    syncMediaSession(false);
+                    syncLockNotification(true, 'فاز تمرکز تمام شد — آماده استراحت');
                     renderAll();
-                    showInlineNotice('فاز تمرکز تمام شد — برای استراحت دکمه ادامه را بزن');
+                    showInlineNotice('تمرکز تمام شد — برای شروع استراحت ادامه را بزن');
                 }
                 return;
             } else {
-                // پایان استراحت -> آماده دور بعدی تمرکز
                 state.phase = 'focus';
                 state.round = Math.min(state.prefs.roundsTotal, state.round + 1);
                 state.elapsedSec = 0;
                 state.totalSec = getPhaseTotalSec('pomodoro', 'focus', state.prefs, state.round);
                 stopTickLoop();
                 state.status = 'paused';
+                releaseWakeLockSafe();
                 persistSession();
+                syncMediaSession(false);
+                syncLockNotification(true, `استراحت تمام شد — آماده دور ${state.round}`);
                 renderAll();
                 showInlineNotice(`استراحت تمام شد — آماده دور ${state.round} تمرکز`);
                 return;
             }
         }
 
-        // پایان شمارش معکوس در حالت آزاد
         finishSession(true);
     }
 
@@ -530,6 +889,8 @@
                 applyElapsedDelta(delta);
                 persistSession();
                 updateLiveClockDOM();
+                syncMediaSession(false);
+                syncLockNotification(false);
             }
         }, 500);
     }
@@ -553,6 +914,9 @@
         state.status = 'running';
         state.lastTickAt = Date.now();
         startTickLoop();
+        requestWakeLockSafe();
+        syncMediaSession(true);
+        syncLockNotification(true);
         persistSession();
         renderAll();
     }
@@ -566,6 +930,9 @@
         state.status = 'paused';
         state.pauseCount += 1;
         state.confirmCancel = false;
+        releaseWakeLockSafe();
+        syncMediaSession(false);
+        syncLockNotification(true);
         persistSession();
         renderAll();
     }
@@ -577,6 +944,9 @@
         if (!state.sessionStartedAt) state.sessionStartedAt = Date.now();
         state.status = 'running';
         startTickLoop();
+        requestWakeLockSafe();
+        syncMediaSession(true);
+        syncLockNotification(true);
         persistSession();
         renderAll();
     }
@@ -594,12 +964,17 @@
         }
         persistSession();
         updateLiveClockDOM();
+        if (state.status === 'running' || state.status === 'paused') {
+            syncMediaSession(false);
+            syncLockNotification(true);
+        }
         renderAll();
         showInlineNotice('+5 دقیقه اضافه شد');
     }
 
     function skipCurrentPhase() {
-        if (state.prefs.mode !== 'pomodoro' || (state.status !== 'running' && state.status !== 'paused')) return;
+        if (state.prefs.mode !== 'pomodoro' || state.prefs.noBreak) return;
+        if (state.status !== 'running' && state.status !== 'paused') return;
         if (state.phase === 'break') {
             state.phase = 'focus';
             state.round = Math.min(state.prefs.roundsTotal, state.round + 1);
@@ -607,16 +982,20 @@
             state.totalSec = getPhaseTotalSec('pomodoro', 'focus', state.prefs, state.round);
             state.lastTickAt = Date.now();
             persistSession();
+            syncMediaSession(false);
+            syncLockNotification(true);
             renderAll();
-            showInlineNotice(`ورود به دور ${state.round} تمرکز`);
+            showInlineNotice(`شروع دور ${state.round} تمرکز`);
         } else {
             state.phase = 'break';
             state.elapsedSec = 0;
             state.totalSec = getPhaseTotalSec('pomodoro', 'break', state.prefs, state.round);
             state.lastTickAt = Date.now();
             persistSession();
+            syncMediaSession(false);
+            syncLockNotification(true);
             renderAll();
-            showInlineNotice('ورود به فاز استراحت');
+            showInlineNotice('ورود به استراحت');
         }
     }
 
@@ -629,6 +1008,8 @@
             }
         }
         stopTickLoop();
+        releaseWakeLockSafe();
+
         const part = getSelectedPartObj();
         const focusMin = Math.max(state.focusAccumSec >= 30 ? 1 : 0, Math.round(state.focusAccumSec / 60));
 
@@ -643,6 +1024,12 @@
             partTitle: part ? getPartTitle(part) : (state.freeTitle.trim() || 'تمرکز آزاد'),
             saved: false
         };
+        syncMediaSession(false);
+        if (fromAutoComplete) {
+            syncLockNotification(true, `${state.lastFinishedInfo.partTitle} · ${focusMin}m تمرکز کامل شد`);
+        } else {
+            closeTimerNotifications();
+        }
         persistSession();
         renderAll();
     }
@@ -655,6 +1042,8 @@
             return;
         }
         stopTickLoop();
+        releaseWakeLockSafe();
+        closeTimerNotifications();
         state.status = 'idle';
         state.phase = 'focus';
         state.round = 1;
@@ -666,6 +1055,7 @@
         state.lastFinishedInfo = null;
         state.errorMsg = '';
         state.totalSec = getPhaseTotalSec(state.prefs.mode, 'focus', state.prefs, 1);
+        syncMediaSession(false);
         persistSession();
         renderAll();
         showInlineNotice('جلسه بدون ثبت لغو شد');
@@ -673,6 +1063,8 @@
 
     function resetToIdle() {
         stopTickLoop();
+        releaseWakeLockSafe();
+        closeTimerNotifications();
         state.status = 'idle';
         state.phase = 'focus';
         state.round = 1;
@@ -684,6 +1076,7 @@
         state.lastFinishedInfo = null;
         state.errorMsg = '';
         state.totalSec = getPhaseTotalSec(state.prefs.mode, 'focus', state.prefs, 1);
+        syncMediaSession(false);
         persistSession();
         renderAll();
     }
@@ -700,9 +1093,14 @@
             if (!p) return;
             state.selectedPartId = p.id;
             const planned = Math.round(Number(p.plannedTime) || 0);
-            if (state.prefs.mode === 'free' && planned >= 5 && planned <= 300) {
-                state.prefs.freeTargetMin = planned;
-                savePrefs();
+            if (planned >= 5 && planned <= 300) {
+                if (state.prefs.mode === 'free') {
+                    state.prefs.freeTargetMin = planned;
+                    savePrefs();
+                } else if (state.prefs.noBreak) {
+                    state.prefs.focusMin = Math.min(180, planned);
+                    savePrefs();
+                }
             }
         }
         if (state.status === 'finished') state.status = 'idle';
@@ -712,32 +1110,33 @@
         renderAll();
     }
 
-    function switchMode(mode) {
-        if (mode !== 'pomodoro' && mode !== 'free') return;
+    function switchModePreset(modeKey) {
         if (state.status === 'running' || state.status === 'paused') {
             showInlineNotice('حین اجرای جلسه نمی‌توان حالت را عوض کرد');
             return;
         }
-        state.prefs.mode = mode;
+        if (modeKey === 'pomodoro') {
+            state.prefs.mode = 'pomodoro';
+            state.prefs.noBreak = false;
+        } else if (modeKey === 'nobreak') {
+            state.prefs.mode = 'pomodoro';
+            state.prefs.noBreak = true;
+        } else if (modeKey === 'free') {
+            state.prefs.mode = 'free';
+        } else {
+            return;
+        }
         savePrefs();
         if (state.status === 'finished') state.status = 'idle';
         state.phase = 'focus';
         state.round = 1;
         state.elapsedSec = 0;
-        if (mode === 'free') {
-            const p = getSelectedPartObj();
-            const planned = p ? Math.round(Number(p.plannedTime) || 0) : 0;
-            if (planned >= 5 && planned <= 300) {
-                state.prefs.freeTargetMin = planned;
-                savePrefs();
-            }
-        }
         state.totalSec = getPhaseTotalSec(state.prefs.mode, 'focus', state.prefs, 1);
         persistSession();
         renderAll();
     }
 
-    /* ==================== پیام آرام کوتاه درون ماژول ==================== */
+    /* ==================== پیام آرام کوتاه ==================== */
 
     let noticeTimer = null;
     function showInlineNotice(msg) {
@@ -755,7 +1154,7 @@
         }, 2800);
     }
 
-    /* ==================== استایل‌ها (آرام، مدرن ۲۰۲۶، سازگار با تم روز و شب tilo) ==================== */
+    /* ==================== استایل‌ها (Deslop + Soft Matte Glass + Calm Motion) ==================== */
 
     function injectStyles() {
         if (document.getElementById('ttm-styles')) return;
@@ -766,61 +1165,92 @@
                 display: none !important;
             }
 
-            /* ---------- توکن‌های آرام سبز/زیتونی هماهنگ با tilo ---------- */
+            /* ---------- توکن‌های مات شیشه‌ای سبز/زیتونی tilo ---------- */
             #ttm-root,
             html body > #ttm-sheet-portal {
                 --tm-font: Vazirmatn, Tahoma, system-ui, -apple-system, sans-serif;
                 --tm-mono: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-                --tm-bg: var(--t-bg, #101815);
-                --tm-surface: var(--t-card, #18231e);
-                --tm-surface-2: var(--t-inset, #131c18);
-                --tm-text: var(--t-text, #edf4ef);
-                --tm-muted: var(--t-muted, #92a69b);
-                --tm-border: var(--t-border, rgba(161, 207, 182, 0.14));
-                --tm-field: var(--t-field-border, rgba(161, 207, 182, 0.24));
-                --tm-accent: var(--t-accent, #76c89e);
+                --tm-bg: var(--t-bg, #0d1512);
+                --tm-text: var(--t-text, #edf3ef);
+                --tm-muted: var(--t-muted, #8fa398);
+                --tm-accent: var(--t-accent, #7bc69f);
                 --tm-accent-solid: var(--t-accent-solid, #2f684e);
-                --tm-accent-soft: var(--t-accent-soft, rgba(118, 200, 158, 0.13));
-                --tm-on-accent: var(--t-on-accent, #ffffff);
-                --tm-break: #8bb4c7;
-                --tm-break-soft: rgba(139, 180, 199, 0.14);
-                --tm-pause: #d6b274;
-                --tm-pause-soft: rgba(214, 178, 116, 0.14);
-                --tm-danger: var(--t-danger, #e58e86);
-                --tm-danger-soft: rgba(229, 142, 134, 0.13);
-                --tm-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
-                --tm-ease: cubic-bezier(0.2, 0, 0, 1);
-            }
-            body.tilo-theme-day #ttm-root,
-            body.tilo-theme-day > #ttm-sheet-portal {
-                --tm-bg: var(--t-bg, #f4f5f0);
-                --tm-surface: var(--t-card, #fcfcf9);
-                --tm-surface-2: var(--t-inset, #ecefe9);
-                --tm-text: var(--t-text, #1c2922);
-                --tm-muted: var(--t-muted, #5c6f64);
-                --tm-border: var(--t-border, rgba(28, 41, 34, 0.10));
-                --tm-field: var(--t-field-border, rgba(28, 41, 34, 0.20));
-                --tm-accent: var(--t-accent, #2e674d);
-                --tm-accent-solid: var(--t-accent-solid, #2e674d);
-                --tm-accent-soft: var(--t-accent-soft, rgba(46, 103, 77, 0.10));
-                --tm-break: #3b6f86;
-                --tm-break-soft: rgba(59, 111, 134, 0.11);
-                --tm-pause: #9c722a;
-                --tm-pause-soft: rgba(156, 114, 42, 0.11);
-                --tm-danger: #b5453d;
-                --tm-danger-soft: rgba(181, 69, 61, 0.10);
-                --tm-shadow: 0 2px 10px rgba(24, 38, 30, 0.05);
+                --tm-accent-soft: rgba(123, 198, 159, 0.13);
+                --tm-on-accent: var(--t-on-accent, #f7fbf8);
+                --tm-break: #84aec2;
+                --tm-break-soft: rgba(132, 174, 194, 0.14);
+                --tm-pause: #d2b074;
+                --tm-pause-soft: rgba(210, 176, 116, 0.14);
+                --tm-danger: #df8a82;
+                --tm-danger-soft: rgba(223, 138, 130, 0.13);
+
+                /* سطوح Soft Matte Glass بدون نئون */
+                --tm-glass: rgba(24, 35, 30, 0.62);
+                --tm-glass-strong: rgba(26, 39, 33, 0.78);
+                --tm-glass-inset: rgba(14, 22, 18, 0.56);
+                --tm-glass-border: rgba(206, 230, 217, 0.11);
+                --tm-glass-top: rgba(255, 255, 255, 0.09);
+                --tm-glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+                --tm-dial-face: radial-gradient(circle at 50% 24%, rgba(36, 53, 45, 0.76), rgba(16, 25, 21, 0.88));
+                --tm-ring-track: rgba(206, 230, 217, 0.09);
+                --tm-tick: rgba(206, 230, 217, 0.16);
+                --tm-tick-major: rgba(206, 230, 217, 0.34);
+                --tm-atmo-1: rgba(74, 138, 106, 0.17);
+                --tm-atmo-2: rgba(98, 126, 94, 0.12);
+                --tm-ease: cubic-bezier(0.22, 1, 0.36, 1);
             }
 
+            body.tilo-theme-day #ttm-root,
+            body.tilo-theme-day > #ttm-sheet-portal {
+                --tm-bg: var(--t-bg, #eff1eb);
+                --tm-text: var(--t-text, #1b2821);
+                --tm-muted: var(--t-muted, #5c6e63);
+                --tm-accent: var(--t-accent, #2e664c);
+                --tm-accent-solid: var(--t-accent-solid, #2d634a);
+                --tm-accent-soft: rgba(46, 102, 76, 0.10);
+                --tm-on-accent: #ffffff;
+                --tm-break: #3a6e85;
+                --tm-break-soft: rgba(58, 110, 133, 0.11);
+                --tm-pause: #986f2a;
+                --tm-pause-soft: rgba(152, 111, 42, 0.11);
+                --tm-danger: #b4463e;
+                --tm-danger-soft: rgba(180, 70, 62, 0.10);
+
+                --tm-glass: rgba(252, 253, 249, 0.66);
+                --tm-glass-strong: rgba(252, 253, 249, 0.84);
+                --tm-glass-inset: rgba(226, 232, 223, 0.56);
+                --tm-glass-border: rgba(27, 40, 33, 0.09);
+                --tm-glass-top: rgba(255, 255, 255, 0.88);
+                --tm-glass-shadow: 0 10px 28px rgba(28, 44, 34, 0.07);
+                --tm-dial-face: radial-gradient(circle at 50% 22%, rgba(255, 255, 255, 0.90), rgba(235, 240, 232, 0.80));
+                --tm-ring-track: rgba(27, 40, 33, 0.08);
+                --tm-tick: rgba(27, 40, 33, 0.13);
+                --tm-tick-major: rgba(27, 40, 33, 0.28);
+                --tm-atmo-1: rgba(70, 130, 98, 0.12);
+                --tm-atmo-2: rgba(138, 152, 108, 0.10);
+            }
+
+            /* ---------- ظرف اصلی با عمق پس‌زمینه آرام سبز/زیتونی ---------- */
             #ttm-root {
+                position: relative;
                 width: 100%;
-                max-width: 520px;
-                margin: 0 auto;
-                padding: 8px 14px calc(92px + env(safe-area-inset-bottom, 0px));
+                max-width: 500px;
+                margin: 4px auto 0;
+                padding: 16px 15px calc(92px + env(safe-area-inset-bottom, 0px));
+                border-radius: 26px;
                 direction: rtl;
                 font-family: var(--tm-font);
                 color: var(--tm-text);
-                overflow-x: hidden;
+                overflow: hidden;
+                background:
+                    radial-gradient(ellipse 84% 48% at 50% 10%, var(--tm-atmo-1), transparent 72%),
+                    radial-gradient(ellipse 70% 42% at 15% 88%, var(--tm-atmo-2), transparent 70%);
+                transition: background 0.35s var(--tm-ease);
+            }
+            #ttm-root[data-phase="break"] {
+                background:
+                    radial-gradient(ellipse 84% 48% at 50% 10%, var(--tm-break-soft), transparent 72%),
+                    radial-gradient(ellipse 70% 42% at 15% 88%, var(--tm-atmo-2), transparent 70%);
             }
             #ttm-root *, #ttm-root *::before, #ttm-root *::after,
             #ttm-sheet-portal *, #ttm-sheet-portal *::before, #ttm-sheet-portal *::after {
@@ -837,13 +1267,25 @@
                 font-variant-numeric: tabular-nums;
             }
 
-            /* ---------- ۱) هدر کوتاه جلسه ---------- */
+            /* ---------- سطح شیشه‌ای مات مشترک ---------- */
+            .ttm-glass {
+                background: var(--tm-glass);
+                border: 1px solid var(--tm-glass-border);
+                box-shadow: inset 0 1px 0 var(--tm-glass-top), var(--tm-glass-shadow);
+                backdrop-filter: blur(14px) saturate(115%);
+                -webkit-backdrop-filter: blur(14px) saturate(115%);
+            }
+            @supports not (backdrop-filter: blur(1px)) {
+                .ttm-glass { background: var(--tm-glass-strong); }
+            }
+
+            /* ---------- ۱) هدر مینیمال بدون شلوغی ---------- */
             .ttm-head {
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
                 gap: 10px;
-                padding: 6px 2px 14px;
+                padding: 2px 4px 10px;
             }
             .ttm-head-info {
                 min-width: 0;
@@ -854,16 +1296,16 @@
                 display: inline-flex;
                 align-items: center;
                 gap: 6px;
-                font-size: 11.5px;
+                font-size: 11px;
                 font-weight: 700;
                 color: var(--tm-muted);
             }
             .ttm-status-dot {
-                width: 7px;
-                height: 7px;
+                width: 6.5px;
+                height: 6.5px;
                 border-radius: 50%;
                 background: var(--tm-muted);
-                transition: background-color 0.2s var(--tm-ease);
+                transition: background-color 0.22s var(--tm-ease);
             }
             #ttm-root[data-status="running"] .ttm-status-dot { background: var(--tm-accent); }
             #ttm-root[data-status="running"][data-phase="break"] .ttm-status-dot { background: var(--tm-break); }
@@ -871,70 +1313,104 @@
             #ttm-root[data-status="finished"] .ttm-status-dot { background: var(--tm-accent); }
 
             .ttm-session-title {
-                margin: 3px 0 0;
+                margin: 2px 0 0;
                 font-size: 17px;
                 font-weight: 800;
-                line-height: 1.4;
+                line-height: 1.38;
                 color: var(--tm-text);
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
             }
-            .ttm-mode-pill {
+            .ttm-head-settings {
                 flex: none;
-                font-size: 11px;
-                font-weight: 700;
+                width: 44px;
+                height: 44px;
+                border-radius: 14px;
                 color: var(--tm-muted);
-                background: var(--tm-surface);
-                border: 1px solid var(--tm-border);
-                padding: 5px 10px;
-                border-radius: 999px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                cursor: pointer;
+                touch-action: manipulation;
+                transition: color 0.16s ease, transform 0.16s var(--tm-ease);
             }
+            .ttm-head-settings:hover { color: var(--tm-text); }
+            .ttm-head-settings:active { transform: scale(0.94); }
 
-            /* ---------- ۲) مرکز: حلقه پیشرفت + زمان بزرگ ---------- */
+            /* ---------- ۲) لنگر بصری مرکزی: صفحه ساعت شیشه‌ای مات با مقیاس ۶۰ تایی ---------- */
             .ttm-stage {
                 display: flex;
                 flex-direction: column;
                 align-items: center;
-                padding: 8px 0 18px;
+                padding: 8px 0 20px;
             }
-            .ttm-ring-box {
+            .ttm-dial-shell {
                 position: relative;
-                width: 244px;
-                height: 244px;
+                width: 264px;
+                height: 264px;
+                border-radius: 50%;
                 display: flex;
                 align-items: center;
                 justify-content: center;
+                background: var(--tm-dial-face);
+                border: 1px solid var(--tm-glass-border);
+                box-shadow:
+                    inset 0 1px 0 var(--tm-glass-top),
+                    inset 0 -10px 24px rgba(0, 0, 0, 0.14),
+                    0 18px 42px rgba(0, 0, 0, 0.22);
+                backdrop-filter: blur(16px);
+                -webkit-backdrop-filter: blur(16px);
+            }
+            body.tilo-theme-day .ttm-dial-shell {
+                box-shadow:
+                    inset 0 2px 0 rgba(255, 255, 255, 0.95),
+                    inset 0 -8px 20px rgba(32, 52, 40, 0.05),
+                    0 16px 36px rgba(28, 44, 34, 0.09);
             }
             .ttm-ring-svg {
-                width: 244px;
-                height: 244px;
-                transform: rotate(-90deg);
+                width: 264px;
+                height: 264px;
                 overflow: visible;
             }
             .ttm-ring-track {
                 fill: none;
-                stroke: var(--tm-surface-2);
-                stroke-width: 7;
-            }
-            .ttm-ring-border {
-                fill: none;
-                stroke: var(--tm-border);
-                stroke-width: 1;
+                stroke: var(--tm-ring-track);
+                stroke-width: 6;
             }
             .ttm-ring-progress {
                 fill: none;
                 stroke: var(--tm-accent);
-                stroke-width: 7;
+                stroke-width: 6;
                 stroke-linecap: round;
-                transition: stroke-dashoffset 0.3s var(--tm-ease), stroke 0.25s var(--tm-ease);
+                transform: rotate(-90deg);
+                transform-origin: 132px 132px;
+                transition: stroke-dashoffset 0.32s var(--tm-ease), stroke 0.26s var(--tm-ease);
             }
             #ttm-root[data-phase="break"] .ttm-ring-progress { stroke: var(--tm-break); }
             #ttm-root[data-status="paused"] .ttm-ring-progress { stroke: var(--tm-pause); }
 
+            .ttm-ring-dot {
+                fill: var(--tm-accent);
+                transition: cx 0.32s var(--tm-ease), cy 0.32s var(--tm-ease), fill 0.26s var(--tm-ease), opacity 0.2s ease;
+            }
+            #ttm-root[data-phase="break"] .ttm-ring-dot { fill: var(--tm-break); }
+            #ttm-root[data-status="paused"] .ttm-ring-dot { fill: var(--tm-pause); }
+            #ttm-root[data-status="idle"] .ttm-ring-dot { opacity: 0.35; }
+
+            .ttm-tick {
+                stroke: var(--tm-tick);
+                stroke-width: 1.1;
+                stroke-linecap: round;
+            }
+            .ttm-tick.is-major {
+                stroke: var(--tm-tick-major);
+                stroke-width: 1.6;
+            }
+
             .ttm-ring-center {
                 position: absolute;
-                inset: 22px;
+                inset: 34px;
                 display: flex;
                 flex-direction: column;
                 align-items: center;
@@ -943,50 +1419,56 @@
             }
             .ttm-clock {
                 font-family: var(--tm-mono);
-                font-size: 52px;
-                font-weight: 700;
-                letter-spacing: -1.5px;
-                line-height: 1.05;
+                font-size: 54px;
+                font-weight: 600;
+                letter-spacing: -1.8px;
+                line-height: 1.04;
                 color: var(--tm-text);
                 direction: ltr;
                 unicode-bidi: isolate;
                 font-variant-numeric: tabular-nums;
-                transition: opacity 0.2s var(--tm-ease);
+                transition: opacity 0.22s var(--tm-ease);
             }
-            .ttm-clock.is-long { font-size: 40px; letter-spacing: -1px; }
-            #ttm-root[data-status="paused"] .ttm-clock { opacity: 0.72; }
+            .ttm-clock.is-long { font-size: 42px; letter-spacing: -1.2px; }
+            #ttm-root[data-status="paused"] .ttm-clock { opacity: 0.68; }
 
-            /* ۳) زیر زمان: فاز و دور خیلی کوتاه */
-            .ttm-phase-line {
+            .ttm-phase-caption {
+                margin-top: 9px;
+                font-size: 12px;
+                font-weight: 700;
+                color: var(--tm-muted);
+                line-height: 1.4;
+            }
+            .ttm-phase-caption b {
+                color: var(--tm-accent);
+                font-weight: 800;
+            }
+            #ttm-root[data-phase="break"] .ttm-phase-caption b { color: var(--tm-break); }
+            #ttm-root[data-status="paused"] .ttm-phase-caption b { color: var(--tm-pause); }
+
+            /* نقطه‌های ظریف دور پومودورو */
+            .ttm-rounds {
                 margin-top: 8px;
                 display: inline-flex;
                 align-items: center;
                 gap: 6px;
-                font-size: 12.5px;
-                font-weight: 700;
-                color: var(--tm-muted);
+                direction: ltr;
             }
-            .ttm-phase-tag {
-                padding: 2px 9px;
-                border-radius: 999px;
-                background: var(--tm-accent-soft);
-                color: var(--tm-accent);
-                font-size: 11.5px;
-                font-weight: 800;
+            .ttm-round-dot {
+                width: 6px;
+                height: 6px;
+                border-radius: 50%;
+                background: var(--tm-tick-major);
+                transition: transform 0.2s var(--tm-ease), background-color 0.2s var(--tm-ease);
             }
-            #ttm-root[data-phase="break"] .ttm-phase-tag {
-                background: var(--tm-break-soft);
-                color: var(--tm-break);
-            }
-            #ttm-root[data-status="paused"] .ttm-phase-tag {
-                background: var(--tm-pause-soft);
-                color: var(--tm-pause);
-            }
+            .ttm-round-dot.is-done { background: var(--tm-accent); opacity: 0.55; }
+            .ttm-round-dot.is-now { background: var(--tm-accent); transform: scale(1.3); }
+            #ttm-root[data-phase="break"] .ttm-round-dot.is-now { background: var(--tm-break); }
 
-            /* حالت اتمام (موفقیت ملایم بدون انیمیشن بچه‌گانه) */
-            .ttm-done-icon {
-                width: 64px;
-                height: 64px;
+            /* حالت پایان آرام */
+            .ttm-done-ring {
+                width: 58px;
+                height: 58px;
                 border-radius: 50%;
                 background: var(--tm-accent-soft);
                 color: var(--tm-accent);
@@ -996,30 +1478,20 @@
                 margin-bottom: 10px;
                 animation: ttm-fade-in 0.26s var(--tm-ease);
             }
-            .ttm-done-title {
-                font-size: 17px;
-                font-weight: 800;
-                color: var(--tm-text);
-            }
-            .ttm-done-sub {
-                margin-top: 4px;
-                font-size: 12.5px;
-                font-weight: 700;
-                color: var(--tm-muted);
-            }
+            .ttm-done-title { font-size: 16.5px; font-weight: 800; color: var(--tm-text); }
+            .ttm-done-sub { margin-top: 4px; font-size: 12.5px; font-weight: 700; color: var(--tm-muted); }
 
-            /* ---------- ۴) کنترل‌های اصلی بزرگ ---------- */
+            /* ---------- ۳) کنترل‌های اصلی بزرگ ---------- */
             .ttm-primary-row {
                 display: flex;
                 align-items: center;
                 gap: 10px;
-                margin-top: 4px;
             }
             .ttm-btn {
                 flex: 1;
-                min-height: 50px;
-                padding: 0 18px;
-                border-radius: 15px;
+                min-height: 52px;
+                padding: 0 20px;
+                border-radius: 16px;
                 border: 1px solid transparent;
                 font-size: 14.5px;
                 font-weight: 800;
@@ -1029,26 +1501,28 @@
                 justify-content: center;
                 gap: 8px;
                 touch-action: manipulation;
-                transition: transform 0.16s var(--tm-ease), background-color 0.18s var(--tm-ease), border-color 0.18s var(--tm-ease), opacity 0.18s ease;
+                transition: transform 0.16s var(--tm-ease), background-color 0.2s var(--tm-ease), border-color 0.2s ease, opacity 0.2s ease;
             }
             .ttm-btn:active { transform: scale(0.98); }
             .ttm-btn.is-primary {
                 background: var(--tm-accent-solid);
                 color: var(--tm-on-accent);
-                box-shadow: var(--tm-shadow);
+                border-color: rgba(255, 255, 255, 0.12);
+                box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 20px rgba(0, 0, 0, 0.22);
+            }
+            body.tilo-theme-day .ttm-btn.is-primary {
+                box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 18px rgba(38, 86, 62, 0.20);
             }
             .ttm-btn.is-secondary {
-                background: var(--tm-surface);
+                background: var(--tm-glass);
                 color: var(--tm-text);
-                border-color: var(--tm-border);
-            }
-            .ttm-btn.is-danger-soft {
-                background: var(--tm-danger-soft);
-                color: var(--tm-danger);
-                border-color: transparent;
+                border-color: var(--tm-glass-border);
+                box-shadow: inset 0 1px 0 var(--tm-glass-top);
+                backdrop-filter: blur(12px);
+                -webkit-backdrop-filter: blur(12px);
             }
 
-            /* ---------- ۵) ردیف ثانویه کوچک‌تر (+5 · لغو · تنظیمات) ---------- */
+            /* ---------- ۴) ردیف ثانویه آرام (+5m · استراحت/تمرکز · لغو · تنظیمات) ---------- */
             .ttm-secondary-row {
                 display: flex;
                 align-items: center;
@@ -1060,9 +1534,9 @@
             .ttm-sub-btn {
                 min-height: 44px;
                 padding: 0 14px;
-                border-radius: 12px;
-                border: 1px solid var(--tm-border);
-                background: var(--tm-surface);
+                border-radius: 13px;
+                border: 1px solid var(--tm-glass-border);
+                background: var(--tm-glass);
                 color: var(--tm-muted);
                 font-size: 12.5px;
                 font-weight: 700;
@@ -1072,22 +1546,22 @@
                 justify-content: center;
                 gap: 6px;
                 touch-action: manipulation;
-                transition: color 0.16s ease, border-color 0.16s ease, background-color 0.16s ease, transform 0.14s var(--tm-ease);
+                box-shadow: inset 0 1px 0 var(--tm-glass-top);
+                transition: color 0.16s ease, border-color 0.16s ease, background-color 0.16s ease, transform 0.15s var(--tm-ease);
             }
             .ttm-sub-btn:hover { color: var(--tm-text); }
-            .ttm-sub-btn:active { transform: scale(0.97); }
+            .ttm-sub-btn:active { transform: scale(0.96); }
             .ttm-sub-btn.is-confirm-danger {
                 background: var(--tm-danger-soft);
                 border-color: var(--tm-danger);
                 color: var(--tm-danger);
             }
-            .ttm-sub-btn:disabled { opacity: 0.4; cursor: default; }
 
-            /* ---------- بازخورد و خطای آرام ---------- */
+            /* ---------- پیام آرام و خطا ---------- */
             .ttm-notice {
                 margin-top: 10px;
                 padding: 8px 12px;
-                border-radius: 11px;
+                border-radius: 12px;
                 background: var(--tm-accent-soft);
                 color: var(--tm-accent);
                 font-size: 12px;
@@ -1099,7 +1573,7 @@
             .ttm-error {
                 margin-top: 10px;
                 padding: 9px 12px;
-                border-radius: 11px;
+                border-radius: 12px;
                 background: var(--tm-danger-soft);
                 color: var(--tm-danger);
                 font-size: 12px;
@@ -1107,123 +1581,108 @@
                 text-align: center;
             }
 
-            /* ---------- خلاصه جلسه (سبک و خوانا) ---------- */
-            .ttm-metrics {
+            /* ---------- نوار خلاصه جلسه (یکپارچه و بدون شلوغی کارتی) ---------- */
+            .ttm-telemetry {
                 margin-top: 16px;
-                display: grid;
-                grid-template-columns: repeat(3, 1fr);
-                gap: 8px;
-                padding: 10px 12px;
-                border-radius: 14px;
-                background: var(--tm-surface);
-                border: 1px solid var(--tm-border);
+                padding: 10px 14px;
+                border-radius: 16px;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 6px;
             }
-            .ttm-metric {
+            .ttm-tel-item {
+                flex: 1;
                 display: flex;
                 flex-direction: column;
                 align-items: center;
                 gap: 2px;
-                text-align: center;
             }
-            .ttm-metric span {
-                font-size: 11px;
-                font-weight: 600;
-                color: var(--tm-muted);
-            }
-            .ttm-metric strong {
-                font-size: 14px;
-                font-weight: 800;
-                color: var(--tm-text);
+            .ttm-tel-item span { font-size: 10.8px; font-weight: 600; color: var(--tm-muted); }
+            .ttm-tel-item strong { font-size: 13.5px; font-weight: 800; color: var(--tm-text); }
+            .ttm-tel-sep {
+                width: 1px;
+                height: 24px;
+                background: var(--tm-glass-border);
+                flex: none;
             }
 
-            /* ---------- کارت ذخیره پس از اتمام ---------- */
+            /* ---------- پنل ثبت پایان جلسه ---------- */
             .ttm-finish-box {
                 margin-top: 14px;
                 padding: 14px;
-                border-radius: 16px;
-                background: var(--tm-surface);
-                border: 1px solid var(--tm-border);
+                border-radius: 18px;
                 display: flex;
                 flex-direction: column;
                 gap: 10px;
                 animation: ttm-fade-in 0.24s var(--tm-ease);
             }
-            .ttm-finish-actions {
-                display: flex;
-                flex-direction: column;
-                gap: 8px;
-            }
+            .ttm-finish-actions { display: flex; flex-direction: column; gap: 8px; }
 
-            /* ---------- ۶) پایین: انتخاب حالت + لیست فشرده پارت‌های امروز ---------- */
-            .ttm-section {
-                margin-top: 18px;
+            /* ---------- ۵) بخش پایین: سوییچ ۳ حالته + لیست فشرده پارت‌ها ---------- */
+            .ttm-dock {
+                margin-top: 16px;
+                padding: 12px;
+                border-radius: 20px;
                 display: flex;
                 flex-direction: column;
-                gap: 10px;
+                gap: 12px;
             }
-            .ttm-segmented {
+            .ttm-segmented-3 {
                 display: grid;
-                grid-template-columns: 1fr 1fr;
+                grid-template-columns: repeat(3, 1fr);
                 gap: 4px;
                 padding: 4px;
                 border-radius: 13px;
-                background: var(--tm-surface-2);
-                border: 1px solid var(--tm-border);
+                background: var(--tm-glass-inset);
+                border: 1px solid var(--tm-glass-border);
             }
             .ttm-seg-btn {
                 min-height: 40px;
+                padding: 0 6px;
                 border: none;
                 border-radius: 10px;
                 background: transparent;
                 color: var(--tm-muted);
-                font-size: 13px;
+                font-size: 12px;
                 font-weight: 700;
                 cursor: pointer;
                 touch-action: manipulation;
                 transition: background-color 0.18s var(--tm-ease), color 0.18s ease, box-shadow 0.18s ease;
             }
             .ttm-seg-btn.is-on {
-                background: var(--tm-surface);
+                background: var(--tm-glass-strong);
                 color: var(--tm-text);
-                box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+                box-shadow: inset 0 1px 0 var(--tm-glass-top), 0 2px 6px rgba(0, 0, 0, 0.12);
             }
-            .ttm-seg-btn:disabled { opacity: 0.55; cursor: default; }
+            .ttm-seg-btn:disabled { opacity: 0.48; cursor: default; }
 
             .ttm-parts-head {
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
                 gap: 8px;
-                padding: 2px 2px 0;
+                padding: 0 2px;
             }
-            .ttm-parts-head h3 {
-                margin: 0;
-                font-size: 13px;
-                font-weight: 800;
-                color: var(--tm-text);
-            }
+            .ttm-parts-head h3 { margin: 0; font-size: 12.5px; font-weight: 800; color: var(--tm-text); }
             .ttm-link-btn {
                 border: none;
                 background: transparent;
                 color: var(--tm-muted);
-                font-size: 11.5px;
+                font-size: 11px;
                 font-weight: 700;
                 cursor: pointer;
-                min-height: 36px;
+                min-height: 34px;
                 padding: 0 6px;
             }
-            .ttm-parts-list {
-                display: flex;
-                flex-direction: column;
-                gap: 7px;
-            }
+            .ttm-parts-list { display: flex; flex-direction: column; gap: 6px; }
             .ttm-part-row {
                 width: 100%;
-                min-height: 50px;
-                padding: 10px 12px;
+                min-height: 48px;
+                padding: 9px 11px;
                 border-radius: 13px;
-                border: 1px solid var(--tm-border);
-                background: var(--tm-surface);
+                border: 1px solid var(--tm-glass-border);
+                background: var(--tm-glass-inset);
                 color: var(--tm-text);
                 display: flex;
                 align-items: center;
@@ -1238,16 +1697,17 @@
                 border-color: var(--tm-accent);
                 background: var(--tm-accent-soft);
             }
-            .ttm-part-row.is-done { opacity: 0.58; }
+            .ttm-part-row.is-done { opacity: 0.55; }
             .ttm-radio {
-                width: 18px;
-                height: 18px;
+                width: 17px;
+                height: 17px;
                 border-radius: 50%;
-                border: 2px solid var(--tm-field);
+                border: 1.8px solid var(--tm-muted);
                 flex: none;
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
+                transition: border-color 0.16s ease, background-color 0.16s ease;
             }
             .ttm-part-row.is-selected .ttm-radio {
                 border-color: var(--tm-accent);
@@ -1255,18 +1715,15 @@
             }
             .ttm-part-row.is-selected .ttm-radio::after {
                 content: '';
-                width: 6px;
-                height: 6px;
+                width: 5.5px;
+                height: 5.5px;
                 border-radius: 50%;
                 background: var(--tm-on-accent);
             }
-            .ttm-part-main {
-                flex: 1;
-                min-width: 0;
-            }
+            .ttm-part-main { flex: 1; min-width: 0; }
             .ttm-part-title {
                 display: block;
-                font-size: 13.5px;
+                font-size: 13px;
                 font-weight: 800;
                 white-space: nowrap;
                 overflow: hidden;
@@ -1275,7 +1732,7 @@
             .ttm-part-row.is-done .ttm-part-title { text-decoration: line-through; }
             .ttm-part-sub {
                 display: block;
-                font-size: 11px;
+                font-size: 10.8px;
                 color: var(--tm-muted);
                 margin-top: 2px;
                 white-space: nowrap;
@@ -1284,28 +1741,26 @@
             }
             .ttm-part-dur {
                 flex: none;
-                font-size: 11.5px;
+                font-size: 11px;
                 font-weight: 800;
                 color: var(--tm-muted);
-                background: var(--tm-surface-2);
-                padding: 4px 8px;
+                background: var(--tm-glass);
+                border: 1px solid var(--tm-glass-border);
+                padding: 3px 8px;
                 border-radius: 8px;
             }
-            .ttm-part-row.is-selected .ttm-part-dur {
-                color: var(--tm-accent);
-                background: var(--tm-surface);
-            }
+            .ttm-part-row.is-selected .ttm-part-dur { color: var(--tm-accent); }
             .ttm-empty-parts {
-                padding: 14px 12px;
-                border-radius: 13px;
-                border: 1px dashed var(--tm-border);
+                padding: 12px;
+                border-radius: 12px;
+                border: 1px dashed var(--tm-glass-border);
                 color: var(--tm-muted);
-                font-size: 12px;
+                font-size: 11.8px;
                 line-height: 1.75;
                 text-align: center;
             }
 
-            /* ---------- شیت تنظیمات (پورتال مقاوم در برابر body > div:not(#app)) ---------- */
+            /* ---------- شیت تنظیمات شیشه‌ای مات (مقاوم در برابر body > div:not(#app)) ---------- */
             html body > #ttm-sheet-portal {
                 position: fixed !important;
                 inset: 0 !important;
@@ -1328,41 +1783,41 @@
             .ttm-backdrop {
                 position: absolute;
                 inset: 0;
-                background: rgba(8, 13, 10, 0.56);
+                background: rgba(6, 11, 8, 0.56);
                 animation: ttm-fade-in 0.18s ease;
             }
             .ttm-sheet {
                 position: relative;
                 width: 100%;
-                max-width: 440px;
+                max-width: 450px;
                 max-height: 88dvh;
-                background: var(--tm-surface);
-                border: 1px solid var(--tm-border);
-                border-radius: 20px 20px 0 0;
+                background: var(--tm-glass-strong);
+                border: 1px solid var(--tm-glass-border);
+                border-radius: 22px 22px 0 0;
                 display: flex;
                 flex-direction: column;
                 overflow: hidden;
                 padding-bottom: env(safe-area-inset-bottom, 0px);
-                box-shadow: 0 -10px 32px rgba(0, 0, 0, 0.28);
+                box-shadow: inset 0 1px 0 var(--tm-glass-top), 0 -12px 36px rgba(0, 0, 0, 0.30);
+                backdrop-filter: blur(18px) saturate(120%);
+                -webkit-backdrop-filter: blur(18px) saturate(120%);
                 animation: ttm-sheet-in 0.22s var(--tm-ease);
             }
-            @media (min-width: 640px) {
-                .ttm-sheet { border-radius: 18px; }
-            }
+            @media (min-width: 640px) { .ttm-sheet { border-radius: 20px; } }
             .ttm-sheet-head {
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
-                padding: 13px 16px;
-                border-bottom: 1px solid var(--tm-border);
+                padding: 14px 16px;
+                border-bottom: 1px solid var(--tm-glass-border);
             }
             .ttm-sheet-head h3 { margin: 0; font-size: 15px; font-weight: 800; }
             .ttm-icon-close {
-                width: 38px;
-                height: 38px;
-                border-radius: 10px;
-                border: 1px solid var(--tm-border);
-                background: var(--tm-surface-2);
+                width: 40px;
+                height: 40px;
+                border-radius: 11px;
+                border: 1px solid var(--tm-glass-border);
+                background: var(--tm-glass-inset);
                 color: var(--tm-text);
                 display: inline-flex;
                 align-items: center;
@@ -1375,27 +1830,36 @@
                 overscroll-behavior: contain;
                 display: flex;
                 flex-direction: column;
-                gap: 14px;
+                gap: 13px;
+            }
+            .ttm-sheet-divider {
+                height: 1px;
+                background: var(--tm-glass-border);
+                margin: 2px 0;
+            }
+            .ttm-group-title {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                font-size: 12px;
+                font-weight: 800;
+                color: var(--tm-text);
             }
             .ttm-field-label {
                 display: block;
-                font-size: 12px;
+                font-size: 11.5px;
                 font-weight: 700;
                 color: var(--tm-muted);
                 margin-bottom: 6px;
             }
-            .ttm-grid-2 {
-                display: grid;
-                grid-template-columns: 1fr 1fr;
-                gap: 10px;
-            }
+            .ttm-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
             .ttm-input {
                 width: 100%;
                 min-height: 44px;
                 padding: 9px 12px;
                 border-radius: 11px;
-                border: 1px solid var(--tm-field);
-                background: var(--tm-surface-2);
+                border: 1px solid var(--tm-glass-border);
+                background: var(--tm-glass-inset);
                 color: var(--tm-text);
                 font-size: 15px;
                 font-weight: 700;
@@ -1408,10 +1872,10 @@
                 min-height: 38px;
                 padding: 0 12px;
                 border-radius: 10px;
-                border: 1px solid var(--tm-border);
-                background: var(--tm-surface-2);
+                border: 1px solid var(--tm-glass-border);
+                background: var(--tm-glass-inset);
                 color: var(--tm-text);
-                font-size: 12.5px;
+                font-size: 12px;
                 font-weight: 700;
                 cursor: pointer;
                 touch-action: manipulation;
@@ -1421,6 +1885,15 @@
                 border-color: var(--tm-accent);
                 color: var(--tm-accent);
             }
+            .ttm-segmented-2 {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 4px;
+                padding: 4px;
+                border-radius: 12px;
+                background: var(--tm-glass-inset);
+                border: 1px solid var(--tm-glass-border);
+            }
             .ttm-switch-row {
                 display: flex;
                 align-items: center;
@@ -1429,24 +1902,58 @@
                 min-height: 46px;
                 padding: 8px 12px;
                 border-radius: 12px;
-                border: 1px solid var(--tm-border);
-                background: var(--tm-surface-2);
-                font-size: 12.5px;
+                border: 1px solid var(--tm-glass-border);
+                background: var(--tm-glass-inset);
+                font-size: 12.2px;
                 font-weight: 700;
                 cursor: pointer;
             }
+            .ttm-switch-row.is-disabled { opacity: 0.55; cursor: default; }
             .ttm-switch-row input {
                 width: 18px;
                 height: 18px;
                 accent-color: var(--tm-accent-solid);
                 cursor: pointer;
+                flex: none;
+            }
+            .ttm-perm-row {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 10px;
+                padding: 10px 12px;
+                border-radius: 12px;
+                border: 1px solid var(--tm-glass-border);
+                background: var(--tm-glass-inset);
+            }
+            .ttm-perm-meta { flex: 1; min-width: 0; }
+            .ttm-perm-meta b { display: block; font-size: 12.2px; font-weight: 800; }
+            .ttm-perm-meta span { display: block; font-size: 11px; color: var(--tm-muted); margin-top: 2px; line-height: 1.5; }
+            .ttm-mini-action {
+                flex: none;
+                min-height: 36px;
+                padding: 0 11px;
+                border-radius: 10px;
+                border: 1px solid var(--tm-accent);
+                background: var(--tm-accent-soft);
+                color: var(--tm-accent);
+                font-size: 11.5px;
+                font-weight: 800;
+                cursor: pointer;
+                touch-action: manipulation;
+            }
+            .ttm-hint-note {
+                font-size: 11px;
+                color: var(--tm-muted);
+                line-height: 1.7;
+                margin: 0;
             }
 
             @keyframes ttm-fade-in { from { opacity: 0; } to { opacity: 1; } }
             @keyframes ttm-sheet-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
 
             @media (prefers-reduced-motion: reduce) {
-                #ttm-root *, #ttm-sheet-portal * {
+                #ttm-root, #ttm-root *, #ttm-sheet-portal * {
                     animation: none !important;
                     transition-duration: 0.01ms !important;
                 }
@@ -1455,39 +1962,27 @@
         document.head.appendChild(style);
     }
 
-    /* ==================== رندر رابط کاربری (آرام و بدون بازسازی اضافی) ==================== */
+    /* ==================== رندر رابط کاربری ==================== */
 
-    function getPhaseMeta() {
-        if (state.status === 'finished') {
-            return { tag: 'پایان جلسه', detail: '' };
+    function renderRoundsDotsHtml() {
+        if (state.prefs.mode !== 'pomodoro' || state.prefs.noBreak) return '';
+        let dots = '';
+        for (let i = 1; i <= state.prefs.roundsTotal; i++) {
+            const cls = i < state.round ? 'is-done' : (i === state.round ? 'is-now' : '');
+            dots += `<span class="ttm-round-dot ${cls}"></span>`;
         }
-        if (state.status === 'paused') {
-            const sub = state.prefs.mode === 'pomodoro'
-                ? `${state.phase === 'break' ? 'استراحت' : 'تمرکز'} · دور ${state.round} از ${state.prefs.roundsTotal}`
-                : (isCountUpActive() ? `پیش‌رونده · هدف ${state.prefs.freeTargetMin}m` : `معکوس · هدف ${state.prefs.freeTargetMin}m`);
-            return { tag: 'متوقف', detail: sub };
-        }
-        if (state.prefs.mode === 'pomodoro') {
-            return {
-                tag: state.phase === 'break' ? 'استراحت' : 'تمرکز',
-                detail: `دور ${state.round} از ${state.prefs.roundsTotal}`
-            };
-        }
-        return {
-            tag: isCountUpActive() ? 'آزاد پیش‌رونده' : 'آزاد معکوس',
-            detail: `هدف ${state.prefs.freeTargetMin}m`
-        };
+        return `<div class="ttm-rounds" aria-label="دور ${state.round} از ${state.prefs.roundsTotal}">${dots}</div>`;
     }
 
     function renderMainHtml() {
         const part = getSelectedPartObj();
         const title = part ? getPartTitle(part) : (state.freeTitle.trim() || 'تمرکز آزاد');
-        const modeLabel = state.prefs.mode === 'pomodoro' ? 'پومودورو' : 'آزاد';
+        const modeKey = getActiveModeKey();
         const displaySec = getDisplaySeconds();
         const clockText = formatTimerSeconds(displaySec);
         const progress = getProgressRatio();
         const offset = RING_C * (1 - progress);
-        const phaseMeta = getPhaseMeta();
+        const dotPos = getRingDotCoords(progress);
 
         const isActive = state.status === 'running' || state.status === 'paused';
         const focusMins = state.status === 'finished' && state.lastFinishedInfo
@@ -1500,56 +1995,63 @@
             ? state.lastFinishedInfo.pauseCount
             : state.pauseCount;
 
-        // ۱) هدر کوتاه
+        const phaseCaptionHtml = (function () {
+            if (state.status === 'paused') {
+                return `<b>متوقف</b> · ${modeKey === 'nobreak' ? 'بدون استراحت' : (modeKey === 'free' ? 'آزاد' : (state.phase === 'break' ? 'استراحت' : `دور ${state.round}/${state.prefs.roundsTotal}`))}`;
+            }
+            if (modeKey === 'nobreak') return `<b>تمرکز پیوسته</b> · بدون استراحت`;
+            if (modeKey === 'pomodoro') {
+                return `<b>${state.phase === 'break' ? 'استراحت' : 'تمرکز'}</b> · <span class="ttm-num">${state.round}/${state.prefs.roundsTotal}</span>`;
+            }
+            return `<b>${isCountUpActive() ? 'آزاد پیش‌رونده' : 'آزاد معکوس'}</b> · هدف <span class="ttm-num">${state.prefs.freeTargetMin}m</span>`;
+        })();
+
         const headHtml = `
             <header class="ttm-head">
                 <div class="ttm-head-info">
                     <div class="ttm-eyebrow">
                         <span class="ttm-status-dot"></span>
-                        <span>${part ? 'پارت انتخاب‌شده' : 'جلسه بدون پارت'}</span>
+                        <span>${part ? 'پارت انتخاب‌شده' : 'تمرکز آزاد'}</span>
                     </div>
                     <h2 class="ttm-session-title">${escapeHtml(title)}</h2>
                 </div>
-                <span class="ttm-mode-pill">${modeLabel}</span>
+                <button type="button" class="ttm-head-settings ttm-glass" data-tm-act="open-settings" aria-label="تنظیمات تایمر" title="تنظیمات">${ICONS.sliders}</button>
             </header>
         `;
 
-        // ۲ و ۳) حلقه پیشرفت + زمان خیلی بزرگ + فاز/دور
         const centerContent = state.status === 'finished' && state.lastFinishedInfo
             ? `
-                <div class="ttm-done-icon">${ICONS.checkLg}</div>
-                <div class="ttm-done-title">جلسه به پایان رسید</div>
-                <div class="ttm-done-sub"><span class="ttm-num">${state.lastFinishedInfo.focusMin}m</span> تمرکز ثبت آماده است</div>
+                <div class="ttm-done-ring">${ICONS.checkLg}</div>
+                <div class="ttm-done-title">جلسه کامل شد</div>
+                <div class="ttm-done-sub"><span class="ttm-num">${state.lastFinishedInfo.focusMin}m</span> تمرکز آماده ثبت</div>
             `
             : `
                 <div id="ttm-clock" class="ttm-clock ${clockText.length > 5 ? 'is-long' : ''}">${clockText}</div>
-                <div class="ttm-phase-line">
-                    <span class="ttm-phase-tag">${phaseMeta.tag}</span>
-                    ${phaseMeta.detail ? `<span class="ttm-num">${phaseMeta.detail}</span>` : ''}
-                </div>
+                <div class="ttm-phase-caption">${phaseCaptionHtml}</div>
+                ${renderRoundsDotsHtml()}
             `;
 
         const stageHtml = `
             <div class="ttm-stage">
-                <div class="ttm-ring-box">
-                    <svg class="ttm-ring-svg" viewBox="0 0 244 244" aria-hidden="true">
-                        <circle class="ttm-ring-track" cx="122" cy="122" r="${RING_R}" />
-                        <circle class="ttm-ring-border" cx="122" cy="122" r="${RING_R + 4}" />
-                        <circle id="ttm-ring-prog" class="ttm-ring-progress" cx="122" cy="122" r="${RING_R}"
+                <div class="ttm-dial-shell">
+                    <svg class="ttm-ring-svg" viewBox="0 0 ${RING_SIZE} ${RING_SIZE}" aria-hidden="true">
+                        <g>${DIAL_TICKS_SVG}</g>
+                        <circle class="ttm-ring-track" cx="${RING_CX}" cy="${RING_CX}" r="${RING_R}" />
+                        <circle id="ttm-ring-prog" class="ttm-ring-progress" cx="${RING_CX}" cy="${RING_CX}" r="${RING_R}"
                                 stroke-dasharray="${RING_C.toFixed(2)}"
                                 stroke-dashoffset="${offset.toFixed(2)}" />
+                        ${state.status !== 'finished' ? `<circle id="ttm-ring-dot" class="ttm-ring-dot" cx="${dotPos.x}" cy="${dotPos.y}" r="4.5" />` : ''}
                     </svg>
                     <div class="ttm-ring-center">${centerContent}</div>
                 </div>
             </div>
         `;
 
-        // ۴) کنترل‌های اصلی بر اساس حالت
         let primaryHtml = '';
         if (state.status === 'idle') {
             primaryHtml = `
                 <div class="ttm-primary-row">
-                    <button type="button" class="ttm-btn is-primary" data-tm-act="start">${ICONS.play}<span>شروع</span></button>
+                    <button type="button" class="ttm-btn is-primary" data-tm-act="start">${ICONS.play}<span>شروع تمرکز</span></button>
                 </div>
             `;
         } else if (state.status === 'running') {
@@ -1568,33 +2070,32 @@
             `;
         }
 
-        // ۵) ردیف ثانویه کوچک‌تر (+5 · لغو · تنظیمات)
+        const showSkip = isActive && state.prefs.mode === 'pomodoro' && !state.prefs.noBreak;
         const secondaryHtml = state.status !== 'finished' ? `
             <div class="ttm-secondary-row">
                 <button type="button" class="ttm-sub-btn" data-tm-act="add5">${ICONS.plus}<span class="ttm-num">+5m</span></button>
-                ${isActive && state.prefs.mode === 'pomodoro' ? `<button type="button" class="ttm-sub-btn" data-tm-act="skip-phase">${ICONS.skip}<span>${state.phase === 'break' ? 'شروع تمرکز' : 'استراحت'}</span></button>` : ''}
+                ${showSkip ? `<button type="button" class="ttm-sub-btn" data-tm-act="skip-phase">${ICONS.skip}<span>${state.phase === 'break' ? 'تمرکز' : 'استراحت'}</span></button>` : ''}
                 ${isActive ? `<button type="button" class="ttm-sub-btn ${state.confirmCancel ? 'is-confirm-danger' : ''}" data-tm-act="cancel">${ICONS.x}<span>${state.confirmCancel ? 'تأیید لغو؟' : 'لغو'}</span></button>` : ''}
                 <button type="button" class="ttm-sub-btn" data-tm-act="open-settings">${ICONS.sliders}<span>تنظیمات</span></button>
             </div>
         ` : '';
 
-        // کارت ذخیره حالت finished
         let finishBoxHtml = '';
         if (state.status === 'finished' && state.lastFinishedInfo) {
             const fin = state.lastFinishedInfo;
             const hasPart = fin.partId !== null && fin.partId !== undefined;
             if (fin.saved) {
                 finishBoxHtml = `
-                    <div class="ttm-finish-box">
+                    <div class="ttm-finish-box ttm-glass">
                         <div style="font-size:13px; font-weight:800; color:var(--tm-accent); text-align:center;">
-                            زمان واقعی با موفقیت در برنامه ثبت شد
+                            زمان واقعی جلسه در برنامه ذخیره شد
                         </div>
                         <button type="button" class="ttm-btn is-primary" data-tm-act="new-session">${ICONS.play}<span>جلسه جدید</span></button>
                     </div>
                 `;
             } else {
                 finishBoxHtml = `
-                    <div class="ttm-finish-box">
+                    <div class="ttm-finish-box ttm-glass">
                         ${!hasPart ? `
                             <div>
                                 <label class="ttm-field-label" for="ttm-free-title-in">عنوان جلسه (اختیاری)</label>
@@ -1615,25 +2116,25 @@
             }
         }
 
-        // خلاصه جلسه سبک و خوانا
-        const metricsHtml = `
-            <div class="ttm-metrics" aria-label="خلاصه جلسه">
-                <div class="ttm-metric">
+        const telemetryHtml = `
+            <div class="ttm-telemetry ttm-glass" aria-label="خلاصه جلسه">
+                <div class="ttm-tel-item">
                     <span>زمان شروع</span>
                     <strong id="ttm-m-start" class="ttm-num">${startedLabel}</strong>
                 </div>
-                <div class="ttm-metric">
+                <span class="ttm-tel-sep" aria-hidden="true"></span>
+                <div class="ttm-tel-item">
                     <span>دقیقه تمرکز</span>
                     <strong id="ttm-m-focus" class="ttm-num">${focusMins}m</strong>
                 </div>
-                <div class="ttm-metric">
+                <span class="ttm-tel-sep" aria-hidden="true"></span>
+                <div class="ttm-tel-item">
                     <span>تعداد وقفه</span>
                     <strong id="ttm-m-pauses" class="ttm-num">${pauseLabel}</strong>
                 </div>
             </div>
         `;
 
-        // ۶) پایین: انتخاب حالت + لیست فشرده پارت‌های امروز
         const todayParts = getTodayParts();
         const pendingParts = todayParts.filter(p => !isPartDone(p));
         const donePartsCount = todayParts.length - pendingParts.length;
@@ -1644,7 +2145,7 @@
                 <span class="ttm-radio"></span>
                 <span class="ttm-part-main">
                     <span class="ttm-part-title">تمرکز آزاد (بدون پارت)</span>
-                    <span class="ttm-part-sub">شروع سریع بدون اتصال به لیست درس‌ها</span>
+                    <span class="ttm-part-sub">شروع سریع بدون وابستگی به لیست امروز</span>
                 </span>
                 <span class="ttm-part-dur ttm-num">${state.prefs.mode === 'pomodoro' ? `${state.prefs.focusMin}m` : `${state.prefs.freeTargetMin}m`}</span>
             </button>
@@ -1667,16 +2168,17 @@
                 `;
             }).join('') : `
                 <div class="ttm-empty-parts">
-                    ${donePartsCount > 0 ? 'همه پارت‌های امروز کامل شده‌اند. می‌تونی با تمرکز آزاد ادامه بدی.' : 'پارتی برای امروز در صف نیست — می‌تونی با تمرکز آزاد شروع کنی.'}
+                    ${donePartsCount > 0 ? 'همه پارت‌های امروز کامل شده‌اند. می‌تونی با تمرکز آزاد ادامه بدی.' : 'پارتی برای امروز ثبت نشده — با تمرکز آزاد شروع کن.'}
                 </div>
             `}
         `;
 
-        const bottomHtml = `
-            <section class="ttm-section">
-                <div class="ttm-segmented" role="tablist" aria-label="حالت تایمر">
-                    <button type="button" role="tab" class="ttm-seg-btn ${state.prefs.mode === 'pomodoro' ? 'is-on' : ''}" data-tm-act="set-mode" data-mode="pomodoro" ${isActive ? 'disabled' : ''}>پومودورو</button>
-                    <button type="button" role="tab" class="ttm-seg-btn ${state.prefs.mode === 'free' ? 'is-on' : ''}" data-tm-act="set-mode" data-mode="free" ${isActive ? 'disabled' : ''}>آزاد</button>
+        const dockHtml = `
+            <section class="ttm-dock ttm-glass">
+                <div class="ttm-segmented-3" role="tablist" aria-label="حالت تایمر">
+                    <button type="button" role="tab" class="ttm-seg-btn ${modeKey === 'pomodoro' ? 'is-on' : ''}" data-tm-act="set-mode-key" data-mode-key="pomodoro" ${isActive ? 'disabled' : ''}>پومودورو</button>
+                    <button type="button" role="tab" class="ttm-seg-btn ${modeKey === 'nobreak' ? 'is-on' : ''}" data-tm-act="set-mode-key" data-mode-key="nobreak" ${isActive ? 'disabled' : ''}>بدون استراحت</button>
+                    <button type="button" role="tab" class="ttm-seg-btn ${modeKey === 'free' ? 'is-on' : ''}" data-tm-act="set-mode-key" data-mode-key="free" ${isActive ? 'disabled' : ''}>آزاد</button>
                 </div>
 
                 <div class="ttm-parts-head">
@@ -1695,8 +2197,8 @@
             <div id="ttm-notice" class="ttm-notice ${state.savedFeedback ? 'is-show' : ''}">${escapeHtml(state.savedFeedback)}</div>
             ${state.errorMsg ? `<div class="ttm-error">${escapeHtml(state.errorMsg)}</div>` : ''}
             ${finishBoxHtml}
-            ${metricsHtml}
-            ${bottomHtml}
+            ${telemetryHtml}
+            ${dockHtml}
         `;
     }
 
@@ -1720,72 +2222,164 @@
         }
 
         const pr = state.prefs;
-        const pomoSection = pr.mode === 'pomodoro' ? `
-            <div>
-                <span class="ttm-field-label">الگوهای آماده (تمرکز / استراحت)</span>
-                <div class="ttm-chips">
-                    ${POMO_PRESETS.map((p, i) => `
-                        <button type="button" class="ttm-chip ttm-num ${pr.focusMin === p.focus && pr.shortBreakMin === p.brk ? 'is-on' : ''}" data-tm-act="pomo-preset" data-idx="${i}">${p.label}</button>
-                    `).join('')}
-                </div>
-            </div>
-            <div class="ttm-grid-2">
+        const modeKey = getActiveModeKey();
+        const perm = getNotifPermission();
+
+        let timingSection = '';
+        if (modeKey === 'pomodoro') {
+            timingSection = `
                 <div>
-                    <label class="ttm-field-label" for="ttm-in-focus">تمرکز (دقیقه)</label>
+                    <span class="ttm-field-label">الگوهای آماده (تمرکز / استراحت)</span>
+                    <div class="ttm-chips">
+                        ${POMO_PRESETS.map((p, i) => `
+                            <button type="button" class="ttm-chip ttm-num ${pr.focusMin === p.focus && pr.shortBreakMin === p.brk ? 'is-on' : ''}" data-tm-act="pomo-preset" data-idx="${i}">${p.label}</button>
+                        `).join('')}
+                    </div>
+                </div>
+                <div class="ttm-grid-2">
+                    <div>
+                        <label class="ttm-field-label" for="ttm-in-focus">تمرکز (دقیقه)</label>
+                        <input id="ttm-in-focus" class="ttm-input is-num" type="number" min="5" max="180" value="${pr.focusMin}" />
+                    </div>
+                    <div>
+                        <label class="ttm-field-label" for="ttm-in-break">استراحت کوتاه (دقیقه)</label>
+                        <input id="ttm-in-break" class="ttm-input is-num" type="number" min="1" max="60" value="${pr.shortBreakMin}" />
+                    </div>
+                    <div>
+                        <label class="ttm-field-label" for="ttm-in-long">استراحت بلند (دقیقه)</label>
+                        <input id="ttm-in-long" class="ttm-input is-num" type="number" min="5" max="90" value="${pr.longBreakMin}" />
+                    </div>
+                    <div>
+                        <label class="ttm-field-label" for="ttm-in-rounds">تعداد دورها</label>
+                        <input id="ttm-in-rounds" class="ttm-input is-num" type="number" min="1" max="10" value="${pr.roundsTotal}" />
+                    </div>
+                </div>
+                <label class="ttm-switch-row">
+                    <span>حالت بدون استراحت (بعد از تمرکز break نیاید)</span>
+                    <input type="checkbox" id="ttm-in-nobreak" ${pr.noBreak ? 'checked' : ''} />
+                </label>
+                <label class="ttm-switch-row">
+                    <span>شروع خودکار استراحت پس از تمرکز</span>
+                    <input type="checkbox" id="ttm-in-autobreak" ${pr.autoNextBreak ? 'checked' : ''} />
+                </label>
+            `;
+        } else if (modeKey === 'nobreak') {
+            timingSection = `
+                <div>
+                    <span class="ttm-field-label">مدت تمرکز پیوسته (دقیقه)</span>
+                    <div class="ttm-chips">
+                        ${FOCUS_ONLY_PRESETS.map(m => `
+                            <button type="button" class="ttm-chip ttm-num ${pr.focusMin === m ? 'is-on' : ''}" data-tm-act="nobreak-preset" data-min="${m}">${m}m</button>
+                        `).join('')}
+                    </div>
+                </div>
+                <div>
+                    <label class="ttm-field-label" for="ttm-in-focus">مدت دلخواه تمرکز (دقیقه)</label>
                     <input id="ttm-in-focus" class="ttm-input is-num" type="number" min="5" max="180" value="${pr.focusMin}" />
                 </div>
+                <label class="ttm-switch-row">
+                    <span>حالت بدون استراحت (بعد از تمرکز break نیاید)</span>
+                    <input type="checkbox" id="ttm-in-nobreak" ${pr.noBreak ? 'checked' : ''} />
+                </label>
+            `;
+        } else {
+            timingSection = `
                 <div>
-                    <label class="ttm-field-label" for="ttm-in-break">استراحت کوتاه (دقیقه)</label>
-                    <input id="ttm-in-break" class="ttm-input is-num" type="number" min="1" max="60" value="${pr.shortBreakMin}" />
+                    <span class="ttm-field-label">جهت شمارش در حالت آزاد</span>
+                    <div class="ttm-segmented-2">
+                        <button type="button" class="ttm-seg-btn ${pr.freeDir === 'countdown' ? 'is-on' : ''}" data-tm-act="set-freedir" data-dir="countdown">شمارش معکوس</button>
+                        <button type="button" class="ttm-seg-btn ${pr.freeDir === 'countup' ? 'is-on' : ''}" data-tm-act="set-freedir" data-dir="countup">پیش‌رونده (کرنومتر)</button>
+                    </div>
                 </div>
                 <div>
-                    <label class="ttm-field-label" for="ttm-in-long">استراحت بلند (دقیقه)</label>
-                    <input id="ttm-in-long" class="ttm-input is-num" type="number" min="5" max="90" value="${pr.longBreakMin}" />
+                    <span class="ttm-field-label">مدت هدف سریع (دقیقه)</span>
+                    <div class="ttm-chips">
+                        ${FREE_PRESETS.map(m => `
+                            <button type="button" class="ttm-chip ttm-num ${pr.freeTargetMin === m ? 'is-on' : ''}" data-tm-act="free-preset" data-min="${m}">${m}m</button>
+                        `).join('')}
+                    </div>
                 </div>
                 <div>
-                    <label class="ttm-field-label" for="ttm-in-rounds">تعداد دورها</label>
-                    <input id="ttm-in-rounds" class="ttm-input is-num" type="number" min="1" max="10" value="${pr.roundsTotal}" />
+                    <label class="ttm-field-label" for="ttm-in-target">مدت هدف دلخواه (دقیقه)</label>
+                    <input id="ttm-in-target" class="ttm-input is-num" type="number" min="5" max="300" value="${pr.freeTargetMin}" />
                 </div>
-            </div>
-            <label class="ttm-switch-row">
-                <span>شروع خودکار استراحت پس از تمرکز</span>
-                <input type="checkbox" id="ttm-in-autobreak" ${pr.autoNextBreak ? 'checked' : ''} />
-            </label>
-        ` : `
-            <div>
-                <span class="ttm-field-label">جهت شمارش در حالت آزاد</span>
-                <div class="ttm-segmented">
-                    <button type="button" class="ttm-seg-btn ${pr.freeDir === 'countdown' ? 'is-on' : ''}" data-tm-act="set-freedir" data-dir="countdown">شمارش معکوس</button>
-                    <button type="button" class="ttm-seg-btn ${pr.freeDir === 'countup' ? 'is-on' : ''}" data-tm-act="set-freedir" data-dir="countup">پیش‌رونده (کرنومتر)</button>
+            `;
+        }
+
+        let notifControlHtml = '';
+        if (!webLock.notifSupported) {
+            notifControlHtml = `
+                <div class="ttm-perm-row">
+                    <div class="ttm-perm-meta">
+                        <b>اعلان زمان باقی‌مانده</b>
+                        <span>این مرورگر از اعلان وب پشتیبانی نمی‌کند.</span>
+                    </div>
                 </div>
-            </div>
-            <div>
-                <span class="ttm-field-label">مدت هدف سریع (دقیقه)</span>
-                <div class="ttm-chips">
-                    ${FREE_PRESETS.map(m => `
-                        <button type="button" class="ttm-chip ttm-num ${pr.freeTargetMin === m ? 'is-on' : ''}" data-tm-act="free-preset" data-min="${m}">${m}m</button>
-                    `).join('')}
+            `;
+        } else if (perm === 'granted') {
+            notifControlHtml = `
+                <label class="ttm-switch-row">
+                    <span>اعلان زمان باقی‌مانده روی قفل صفحه (Pause / Open)</span>
+                    <input type="checkbox" id="ttm-in-locknotif" ${pr.lockNotifEnabled ? 'checked' : ''} />
+                </label>
+            `;
+        } else if (perm === 'denied') {
+            notifControlHtml = `
+                <div class="ttm-perm-row">
+                    <div class="ttm-perm-meta">
+                        <b>اعلان زمان باقی‌مانده (مسدودشده)</b>
+                        <span>مجوز اعلان در مرورگر بسته است؛ از تنظیمات سایت مرورگر آن را مجاز کن.</span>
+                    </div>
                 </div>
-            </div>
-            <div>
-                <label class="ttm-field-label" for="ttm-in-target">مدت هدف دلخواه (دقیقه)</label>
-                <input id="ttm-in-target" class="ttm-input is-num" type="number" min="5" max="300" value="${pr.freeTargetMin}" />
-            </div>
-        `;
+            `;
+        } else {
+            notifControlHtml = `
+                <div class="ttm-perm-row">
+                    <div class="ttm-perm-meta">
+                        <b>اعلان روی قفل صفحه</b>
+                        <span>نمایش زمان باقی‌مانده + دکمه Pause و Open هنگام اجرا</span>
+                    </div>
+                    <button type="button" class="ttm-mini-action" data-tm-act="req-notif">فعال‌سازی</button>
+                </div>
+            `;
+        }
+
+        const modeTitle = modeKey === 'nobreak' ? 'بدون استراحت' : (modeKey === 'free' ? 'آزاد' : 'پومودورو');
 
         portal.innerHTML = `
             <div class="ttm-backdrop" data-tm-act="close-settings"></div>
             <div class="ttm-sheet">
                 <header class="ttm-sheet-head">
-                    <h3>تنظیمات تایمر (${pr.mode === 'pomodoro' ? 'پومودورو' : 'آزاد'})</h3>
+                    <h3>تنظیمات تایمر (${modeTitle})</h3>
                     <button type="button" class="ttm-icon-close" data-tm-act="close-settings" aria-label="بستن">${ICONS.x}</button>
                 </header>
                 <div class="ttm-sheet-body">
-                    ${pomoSection}
+                    ${timingSection}
+
                     <label class="ttm-switch-row">
                         <span>زنگ ملایم پایان فاز</span>
                         <input type="checkbox" id="ttm-in-sound" ${pr.soundEnabled ? 'checked' : ''} />
                     </label>
+
+                    <div class="ttm-sheet-divider"></div>
+                    <div class="ttm-group-title">${ICONS.lock}<span>نمایش روی قفل صفحه (در حد امکانات وب)</span></div>
+
+                    <label class="ttm-switch-row ${webLock.wakeSupported ? '' : 'is-disabled'}">
+                        <span>روشن ماندن صفحه هنگام اجرا (Wake Lock)</span>
+                        <input type="checkbox" id="ttm-in-wakelock" ${pr.wakeLockEnabled ? 'checked' : ''} ${webLock.wakeSupported ? '' : 'disabled'} />
+                    </label>
+
+                    ${notifControlHtml}
+
+                    ${webLock.mediaSupported ? `
+                        <label class="ttm-switch-row">
+                            <span>ویجت کنترل قفل صفحه (Media Session)</span>
+                            <input type="checkbox" id="ttm-in-media" ${pr.mediaSessionEnabled ? 'checked' : ''} />
+                        </label>
+                    ` : ''}
+
+                    <p class="ttm-hint-note">مرورگرهای موبایل امکان ویجت بومی همیشگی ندارند؛ این سه گزینه حداکثر پوشش استاندارد وب را برای قفل صفحه فراهم می‌کنند.</p>
+
                     <button type="button" class="ttm-btn is-primary" data-tm-act="apply-settings">ذخیره تنظیمات</button>
                 </div>
             </div>
@@ -1798,15 +2392,23 @@
         if (!root || state.status === 'finished') return;
         const clockEl = document.getElementById('ttm-clock');
         const ringEl = document.getElementById('ttm-ring-prog');
+        const dotEl = document.getElementById('ttm-ring-dot');
         const focusEl = document.getElementById('ttm-m-focus');
         const clockText = formatTimerSeconds(getDisplaySeconds());
+        const progress = getProgressRatio();
+
         if (clockEl) {
             clockEl.textContent = clockText;
             clockEl.classList.toggle('is-long', clockText.length > 5);
         }
         if (ringEl) {
-            const offset = RING_C * (1 - getProgressRatio());
+            const offset = RING_C * (1 - progress);
             ringEl.setAttribute('stroke-dashoffset', offset.toFixed(2));
+        }
+        if (dotEl) {
+            const pos = getRingDotCoords(progress);
+            dotEl.setAttribute('cx', pos.x);
+            dotEl.setAttribute('cy', pos.y);
         }
         if (focusEl) {
             focusEl.textContent = `${getCurrentFocusMinutes()}m`;
@@ -1841,7 +2443,7 @@
             case 'skip-phase': skipCurrentPhase(); break;
             case 'cancel': cancelWithoutSaving(false); break;
             case 'open-settings': state.settingsOpen = true; renderSettingsSheet(); break;
-            case 'set-mode': switchMode(btn.getAttribute('data-mode')); break;
+            case 'set-mode-key': switchModePreset(btn.getAttribute('data-mode-key')); break;
             case 'select-part': selectPart(btn.getAttribute('data-part-id')); break;
             case 'toggle-done-parts': state.showCompletedParts = !state.showCompletedParts; renderAll(); break;
             case 'new-session': resetToIdle(); break;
@@ -1908,6 +2510,8 @@
         if (act === 'close-settings') {
             state.settingsOpen = false;
             renderSettingsSheet();
+        } else if (act === 'req-notif') {
+            requestNotificationPermissionFromUser();
         } else if (act === 'pomo-preset') {
             const p = POMO_PRESETS[Number(btn.getAttribute('data-idx'))];
             if (!p) return;
@@ -1916,6 +2520,12 @@
             state.prefs.longBreakMin = p.longBrk;
             state.prefs.roundsTotal = p.rounds;
             renderSettingsSheet();
+        } else if (act === 'nobreak-preset') {
+            const m = Number(btn.getAttribute('data-min'));
+            if (m >= 5 && m <= 180) {
+                state.prefs.focusMin = m;
+                renderSettingsSheet();
+            }
         } else if (act === 'set-freedir') {
             const dir = btn.getAttribute('data-dir');
             if (dir === 'countdown' || dir === 'countup') {
@@ -1941,18 +2551,34 @@
                 state.prefs.shortBreakMin = readNum('ttm-in-break', 1, 60, state.prefs.shortBreakMin);
                 state.prefs.longBreakMin = readNum('ttm-in-long', 5, 90, state.prefs.longBreakMin);
                 state.prefs.roundsTotal = readNum('ttm-in-rounds', 1, 10, state.prefs.roundsTotal);
+                const nb = document.getElementById('ttm-in-nobreak');
+                if (nb) state.prefs.noBreak = Boolean(nb.checked);
                 const ab = document.getElementById('ttm-in-autobreak');
                 if (ab) state.prefs.autoNextBreak = Boolean(ab.checked);
             } else {
                 state.prefs.freeTargetMin = readNum('ttm-in-target', 5, 300, state.prefs.freeTargetMin);
             }
+
             const snd = document.getElementById('ttm-in-sound');
             if (snd) state.prefs.soundEnabled = Boolean(snd.checked);
+            const wl = document.getElementById('ttm-in-wakelock');
+            if (wl) state.prefs.wakeLockEnabled = Boolean(wl.checked);
+            const ln = document.getElementById('ttm-in-locknotif');
+            if (ln) state.prefs.lockNotifEnabled = Boolean(ln.checked && getNotifPermission() === 'granted');
+            const ms = document.getElementById('ttm-in-media');
+            if (ms) state.prefs.mediaSessionEnabled = Boolean(ms.checked);
 
             savePrefs();
             if (state.status === 'idle') {
-                state.totalSec = getPhaseTotalSec(state.prefs.mode, state.phase, state.prefs, state.round);
+                state.phase = 'focus';
+                state.totalSec = getPhaseTotalSec(state.prefs.mode, 'focus', state.prefs, state.round);
+            } else if (state.status === 'running') {
+                if (state.prefs.wakeLockEnabled) requestWakeLockSafe();
+                else releaseWakeLockSafe();
+                syncMediaSession(false);
+                syncLockNotification(true);
             }
+
             state.settingsOpen = false;
             persistSession();
             renderAll();
@@ -1962,8 +2588,21 @@
 
     function handlePortalChange(e) {
         if (!e.target) return;
-        if (e.target.id === 'ttm-in-sound') state.prefs.soundEnabled = Boolean(e.target.checked);
-        if (e.target.id === 'ttm-in-autobreak') state.prefs.autoNextBreak = Boolean(e.target.checked);
+        const id = e.target.id;
+        if (id === 'ttm-in-nobreak') {
+            state.prefs.noBreak = Boolean(e.target.checked);
+            renderSettingsSheet();
+        } else if (id === 'ttm-in-sound') {
+            state.prefs.soundEnabled = Boolean(e.target.checked);
+        } else if (id === 'ttm-in-autobreak') {
+            state.prefs.autoNextBreak = Boolean(e.target.checked);
+        } else if (id === 'ttm-in-wakelock') {
+            state.prefs.wakeLockEnabled = Boolean(e.target.checked);
+        } else if (id === 'ttm-in-locknotif') {
+            state.prefs.lockNotifEnabled = Boolean(e.target.checked && getNotifPermission() === 'granted');
+        } else if (id === 'ttm-in-media') {
+            state.prefs.mediaSessionEnabled = Boolean(e.target.checked);
+        }
     }
 
     /* ==================== اتصال امن و غیرمخرب به تب تایمر داخل Vue (#app) ==================== */
@@ -2017,16 +2656,13 @@
     function tryAutoMount() {
         injectStyles();
 
-        // ۱) اولویت اول: جایگاه صریح در index.html (اگر کاربر قرار داده باشد)
         const explicit = document.getElementById('tilo-timer-mount');
         if (explicit) {
             return mountIntoHost(explicit, false);
         }
 
-        // ۲) اولویت دوم: تشخیص هوشمند تب تایمر داخل #app بدون حذف نودهای Vue 3
         const existingRoot = document.getElementById('ttm-root');
         if (existingRoot && existingRoot.isConnected) {
-            // مطمئن شو فرزندان قدیمی همچنان مخفی بمانند
             const parent = existingRoot.parentElement;
             if (parent) {
                 Array.from(parent.children).forEach(ch => {
@@ -2039,7 +2675,6 @@
         const appMain = document.querySelector('#app main') || document.getElementById('app');
         if (!appMain) return false;
 
-        // بررسی فرزندان مستقیم main (معمولاً هر تب یک section یا div با v-show است)
         const directCandidates = Array.from(appMain.children).filter(ch =>
             ch.tagName !== 'NAV' && ch.tagName !== 'HEADER' && ch.tagName !== 'FOOTER'
         );
@@ -2051,7 +2686,6 @@
             }
         }
 
-        // بررسی یک سطح عمیق‌تر در صورت وجود wrapper
         for (let i = 0; i < directCandidates.length; i++) {
             const sub = Array.from(directCandidates[i].children);
             for (let j = 0; j < sub.length; j++) {
@@ -2080,12 +2714,18 @@
             renderAll();
         },
         selectPart,
+        setNoBreak: flag => {
+            state.prefs.noBreak = Boolean(flag);
+            savePrefs();
+            renderAll();
+        },
         refreshParts: () => renderAll(),
         getState: () => ({
             status: state.status,
             phase: state.phase,
             round: state.round,
             mode: state.prefs.mode,
+            noBreak: state.prefs.noBreak,
             selectedPartId: state.selectedPartId,
             focusMinutes: getCurrentFocusMinutes(),
             pauseCount: state.pauseCount
@@ -2094,10 +2734,10 @@
 
     function boot() {
         injectStyles();
+        bindMediaSessionHandlers();
         restoreSession();
         tryAutoMount();
 
-        // واکنش به تغییر تب در Vue بدون مصرف CPU
         const appEl = document.getElementById('app') || document.body;
         if (appEl && typeof MutationObserver !== 'undefined') {
             let moScheduled = false;
@@ -2112,31 +2752,40 @@
             mo.observe(appEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
         }
 
-        // اتصال به رویدادهای ارسال پارت از tilo-martell.js و همگام‌سازی tilo-sync.js
-        window.addEventListener('tilo:queue-part', () => {
-            setTimeout(() => renderAll(), 60);
-        });
-        window.addEventListener('tilo:send-to-timer', () => {
-            setTimeout(() => renderAll(), 80);
-        });
-        window.addEventListener('tilo:sync-applied', () => {
-            renderAll();
-        });
-        window.addEventListener('storage', e => {
-            if (!e || e.key === PARTS_KEY) renderAll();
-        });
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.addEventListener('message', e => {
+                const msg = e && e.data && (e.data.action || e.data.type);
+                if (msg === 'tilo-timer-pause' || msg === 'pause') pauseSession();
+                else if (msg === 'tilo-timer-resume' || msg === 'resume') resumeSession();
+            });
+        }
 
-        // همگام‌سازی دقیق ساعت هنگام بازگشت از پس‌زمینه/قفل صفحه موبایل
+        window.addEventListener('tilo:queue-part', () => { setTimeout(() => renderAll(), 60); });
+        window.addEventListener('tilo:send-to-timer', () => { setTimeout(() => renderAll(), 80); });
+        window.addEventListener('tilo:sync-applied', () => { renderAll(); });
+        window.addEventListener('storage', e => { if (!e || e.key === PARTS_KEY) renderAll(); });
+
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible' && state.status === 'running' && state.lastTickAt > 0) {
-                const delta = Math.max(0, Math.floor((Date.now() - state.lastTickAt) / 1000));
-                if (delta > 0) {
-                    applyElapsedDelta(delta);
-                    persistSession();
-                    renderAll();
+            if (document.visibilityState === 'visible') {
+                if (state.status === 'running') {
+                    if (state.lastTickAt > 0) {
+                        const delta = Math.max(0, Math.floor((Date.now() - state.lastTickAt) / 1000));
+                        if (delta > 0) {
+                            applyElapsedDelta(delta);
+                            persistSession();
+                            renderAll();
+                        }
+                    }
+                    requestWakeLockSafe();
+                    syncMediaSession(false);
+                    syncLockNotification(true);
                 }
+            } else if (state.status === 'running') {
+                syncLockNotification(true);
             }
         });
+
+        window.addEventListener('pagehide', () => { releaseWakeLockSafe(); });
 
         document.addEventListener('keydown', e => {
             if (e.key === 'Escape' && state.settingsOpen) {
