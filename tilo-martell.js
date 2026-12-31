@@ -1,12 +1,11 @@
 /**
- * tilo | ماژول «برنامه / تایم‌بلاک» — نسخه v63
+ * tilo | ماژول «برنامه / تایم‌بلاک» — نسخه v64 (Google-Calendar Smoothness + Compact Frosted Glass)
  * ---------------------------------------------------------------
  * - کلید داده بدون تغییر: localStorage → tilo_martell_planner
  * - منطقه زمانی مرجع: Asia/Tehran | شروع هفته: شنبه | RTL فارسی | موبایل‌اول + دسکتاپ
  * - ساختار بلاک‌ها حفظ شده: id/date/title/note/category/color/start/end/done/domino/isDomino + فیلدهای اضافه
  * - API: window.tiloMartellPlanner و window.tiloMartell (open/close/toggle/…)
- * - سه‌نما (لیست شیشه‌ای رنگی / محور ساعتی / ماه)، چرخ ساعت لمسی، جابه‌جایی ↑/↓ و ±15،
- *   تأخیر/جلو گروهی واقعی، ارسال تصویر PNG رنگی (تیره/روشن)، اتصال به tilo-notify.js
+ * - رندر تفکیک‌شده بدون بازسازی کل DOM (حذف لگ)، کارت‌های شیشه‌ای جمع‌وجور، رفع کامل هم‌پوشانی محور ساعتی
  * - اعداد نمایشی (ساعت/دقیقه/تاریخ عددی/شمارنده‌ها) انگلیسی؛ IIFE خالص؛ گارد بارگذاری تکراری
  */
 (function () {
@@ -31,6 +30,7 @@
     const WEEKDAY_KEYS = ['sat', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri'];
 
     const HOUR_HEIGHT_PX = 64;
+    const MIN_EVENT_HEIGHT_PX = 28;
     const WHEEL_ITEM_HEIGHT = 36;
     const WHEEL_HOURS = Array.from({ length: 24 }, (_, i) => i);
     const WHEEL_MINUTES = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
@@ -134,17 +134,15 @@
     function mixWithDarkOrLight(hex, isDay) {
         const { r, g, b } = hexToRgb(normalizeHex6(hex));
         if (isDay) {
-            // رنگ تیره‌تر برای کنتراست >= 4.5:1 روی شیشه روشن در تم روز
-            const nr = Math.round(r * 0.56);
-            const ng = Math.round(g * 0.56);
-            const nb = Math.round(b * 0.56);
-            return `rgb(${nr}, ${ng}, ${nb})`;
+            return `rgb(${Math.round(r * 0.54)}, ${Math.round(g * 0.54)}, ${Math.round(b * 0.54)})`;
         }
-        // رنگ روشن‌تر برای کنتراست >= 4.5:1 روی شیشه تیره در تم شب
-        const nr = Math.round(r + (255 - r) * 0.34);
-        const ng = Math.round(g + (255 - g) * 0.34);
-        const nb = Math.round(b + (255 - b) * 0.34);
-        return `rgb(${nr}, ${ng}, ${nb})`;
+        return `rgb(${Math.round(r + (255 - r) * 0.38)}, ${Math.round(g + (255 - g) * 0.38)}, ${Math.round(b + (255 - b) * 0.38)})`;
+    }
+
+    function darkenHex(hex, ratio) {
+        const { r, g, b } = hexToRgb(normalizeHex6(hex));
+        const f = Math.max(0, Math.min(1, ratio));
+        return `rgb(${Math.round(r * f)}, ${Math.round(g * f)}, ${Math.round(b * f)})`;
     }
 
     /* ==================== ابزارهای متن، رقم و HTML ==================== */
@@ -216,27 +214,35 @@
         return addDaysISO(iso, -((jsDay + 1) % 7));
     }
 
+    const persianDateCache = {};
     function getPersianDateInfo(iso) {
+        if (persianDateCache[iso]) return persianDateCache[iso];
         try {
             const dt = parseISOToUTCNoon(iso);
             const weekday = new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'long' }).format(dt);
             const dayNum = toEnDigits(new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', day: 'numeric' }).format(dt));
             const monthName = new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', month: 'long' }).format(dt);
             const fullDate = toEnDigits(new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', year: 'numeric', month: 'long', day: 'numeric' }).format(dt));
-            return { weekday, dayNum, monthName, fullDate, shortDate: `${dayNum} ${monthName}` };
+            const info = { weekday, dayNum, monthName, fullDate, shortDate: `${dayNum} ${monthName}` };
+            persianDateCache[iso] = info;
+            return info;
         } catch (_) {
             return { weekday: 'روز', dayNum: '', monthName: '', fullDate: iso, shortDate: iso };
         }
     }
 
+    const jalaliPartsCache = {};
     function getJalaliParts(iso) {
+        if (jalaliPartsCache[iso]) return jalaliPartsCache[iso];
         try {
             const dt = parseISOToUTCNoon(iso);
             const parts = new Intl.DateTimeFormat('en-US-u-ca-persian', {
                 timeZone: 'Asia/Tehran', year: 'numeric', month: 'numeric', day: 'numeric'
             }).formatToParts(dt);
             const num = t => Number((parts.find(p => p.type === t) || {}).value || 0);
-            return { year: num('year'), month: num('month'), day: num('day') };
+            const res = { year: num('year'), month: num('month'), day: num('day') };
+            jalaliPartsCache[iso] = res;
+            return res;
         } catch (_) {
             return null;
         }
@@ -342,19 +348,10 @@
 
     function openNotifyBridge() {
         try {
-            if (window.TiloNotify && typeof window.TiloNotify.open === 'function') {
-                window.TiloNotify.open();
-                return true;
-            }
-            if (window.tiloNotify && typeof window.tiloNotify.open === 'function') {
-                window.tiloNotify.open();
-                return true;
-            }
+            if (window.TiloNotify && typeof window.TiloNotify.open === 'function') { window.TiloNotify.open(); return true; }
+            if (window.tiloNotify && typeof window.tiloNotify.open === 'function') { window.tiloNotify.open(); return true; }
             const btn = document.getElementById('tnf-open-btn');
-            if (btn) {
-                btn.click();
-                return true;
-            }
+            if (btn) { btn.click(); return true; }
         } catch (err) {
             console.warn('tilo-martell: openNotifyBridge failed', err);
         }
@@ -564,6 +561,7 @@
 
     const ui = {
         open: false,
+        shellMounted: false,
         store: loadStore(),
         customColors: loadCustomColors(),
         selectedDate: getTehranTodayISO(),
@@ -573,15 +571,15 @@
         drawerOpen: false,
         sheet: null,               // 'edit' | 'paste' | 'copy' | 'shift' | 'energy' | 'review' | 'share' | 'backup'
         sheetBlockId: null,
-        openCardMenuId: null,      // منوی اکشن جمع‌وجور هر کارت در نمای لیست
-        expandedNotes: {},         // باز/بستن متن کامل یادداشت کارت
+        openCardMenuId: null,
+        expandedNotes: {},
         form: null,
         paste: { raw: '', target: 'selected', apply: 'replace', preview: null },
         copy: { target: 'tomorrow', apply: 'append' },
         shift: { delta: 30, customMins: '20', includeDone: false },
         energyChecked: {},
-        shareScope: 'day',         // 'day' | 'week'
-        shareTheme: 'dark',        // 'dark' | 'light'
+        shareScope: 'day',
+        shareTheme: 'dark',
         shareDataUrl: '',
         toastMsg: '',
         toastTimer: null,
@@ -602,7 +600,7 @@
             ui.toastMsg = '';
             const el = document.getElementById('tltb-toast');
             if (el) el.classList.remove('show');
-        }, 2700);
+        }, 2600);
     }
 
     /* ==================== پارسر آفلاین برنامه متنی ==================== */
@@ -709,7 +707,7 @@
         return { detectedTarget, detectedApplyMode, blocks: parsedBlocks };
     }
 
-    /* ==================== عملیات بلاک‌ها ==================== */
+    /* ==================== عملیات بلاک‌ها + الگوریتم بدون هم‌پوشانی محور ساعتی ==================== */
 
     function getBlocksForDate(dateISO) {
         return ui.store.blocks
@@ -730,36 +728,73 @@
         }) || null;
     }
 
-    function computeOverlapLayout(timed) {
+    /**
+     * چیدمان دقیق ستونی مثل تقویم گوگل:
+     * ارتفاع بصری حداقل هر کارت (MIN_EVENT_HEIGHT_PX + 3px فاصله) در تشخیص تداخل لحاظ می‌شود
+     * تا حتی دو بلاک کوتاهِ پشت‌سرهم (مثلاً 10:00-10:15 و 10:15-10:45) هرگز روی هم نیفتند!
+     * همچنین هر بلاک در صورت خالی بودن ستون‌های کناری، عرض خود را تا جای ممکن گسترش می‌دهد (colSpan).
+     */
+    function computeOverlapLayout(timed, pxPerMin) {
         if (!timed.length) return [];
-        const sorted = timed.slice().sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
+        const minVisualMins = Math.ceil((MIN_EVENT_HEIGHT_PX + 3) / (pxPerMin || (HOUR_HEIGHT_PX / 60)));
+
+        const items = timed.map(b => {
+            const s = Math.max(0, Math.min(1435, Number(b.start)));
+            const e = Math.max(s + 1, Math.min(1440, Number(b.end)));
+            const visEnd = Math.min(1440, Math.max(e, s + minVisualMins));
+            return { b, start: s, end: e, visEnd };
+        }).sort((a, b) => a.start - b.start || (b.visEnd - b.start) - (a.visEnd - a.start));
+
         const result = [];
         let cluster = [];
-        let clusterEnd = -1;
+        let clusterMaxVisEnd = -1;
 
         const flush = () => {
             if (!cluster.length) return;
             const colEnds = [];
-            const placed = cluster.map(b => {
-                let col = colEnds.findIndex(t => t <= b.start);
-                if (col === -1) { col = colEnds.length; colEnds.push(b.end); }
-                else colEnds[col] = b.end;
-                return { b, col, cols: 1 };
+            const placed = cluster.map(item => {
+                let col = colEnds.findIndex(endMin => endMin <= item.start);
+                if (col === -1) {
+                    col = colEnds.length;
+                    colEnds.push(item.visEnd);
+                } else {
+                    colEnds[col] = item.visEnd;
+                }
+                return { b: item.b, start: item.start, visEnd: item.visEnd, col, span: 1, cols: 1 };
             });
+
             const totalCols = Math.max(1, colEnds.length);
-            placed.forEach(p => { p.cols = totalCols; result.push(p); });
+            placed.forEach(p => {
+                p.cols = totalCols;
+                // گسترش عرض تا ستون بعدی در صورت نبود تداخل بصری (دقیقاً مثل Google Calendar)
+                let span = 1;
+                while (p.col + span < totalCols) {
+                    const nextCol = p.col + span;
+                    const blocked = placed.some(other =>
+                        other !== p &&
+                        other.col === nextCol &&
+                        p.start < other.visEnd &&
+                        p.visEnd > other.start
+                    );
+                    if (blocked) break;
+                    span++;
+                }
+                p.span = span;
+                result.push(p);
+            });
+
             cluster = [];
-            clusterEnd = -1;
+            clusterMaxVisEnd = -1;
         };
 
-        sorted.forEach(b => {
-            if (!cluster.length || b.start < clusterEnd) {
-                cluster.push(b);
-                clusterEnd = Math.max(clusterEnd, b.end);
+        items.forEach(item => {
+            if (!cluster.length || item.start < clusterMaxVisEnd) {
+                cluster.push(item);
+                clusterMaxVisEnd = Math.max(clusterMaxVisEnd, item.visEnd);
             } else {
                 flush();
-                cluster.push(b);
-                clusterEnd = b.end;
+                cluster.push(item);
+                clusterMaxVisEnd = item.visEnd;
             }
         });
         flush();
@@ -793,7 +828,7 @@
         blk.done = !blk.done;
         ui.store = saveStore(ui.store);
         if (blk.done) {
-            try { if (navigator.vibrate) navigator.vibrate(15); } catch (_) {}
+            try { if (navigator.vibrate) navigator.vibrate(14); } catch (_) {}
             showToast(blk.domino ? '⭐ سنگ بزرگ امروز کامل شد ✓' : 'تسک کامل شد ✓');
         } else {
             showToast('از حالت تکمیل خارج شد');
@@ -825,7 +860,7 @@
         });
         ui.store = saveStore(ui.store);
         if (nextVal) {
-            try { if (navigator.vibrate) navigator.vibrate([15, 40, 15]); } catch (_) {}
+            try { if (navigator.vibrate) navigator.vibrate([14, 35, 14]); } catch (_) {}
             showToast('همه تسک‌های این روز کامل شدند ✓');
         } else {
             showToast('وضعیت تکمیل همه تسک‌ها برداشته شد');
@@ -855,7 +890,6 @@
         showToast('کار بازیابی شد ✓');
     }
 
-    // جابه‌جایی تکی ±15 دقیقه برای هر بلاک زمان‌دار (حتی گذشته یا انجام‌شده)
     function nudgeBlockTime(blockId, deltaMinutes) {
         const blk = ui.store.blocks.find(b => b.id === blockId);
         if (!blk || blk.start === null || blk.end === null) {
@@ -876,7 +910,6 @@
         return true;
     }
 
-    // جابه‌جایی ترتیب دو بلاک مجاور ↑/↓ (با جابه‌جایی ساعت برای زمان‌دارها و ترتیب آرایه برای بدون‌ساعت‌ها)
     function moveBlockOrder(blockId, direction) {
         const dayBlocks = getBlocksForDate(ui.selectedDate);
         const idx = dayBlocks.findIndex(b => b.id === blockId);
@@ -910,24 +943,14 @@
         return true;
     }
 
-    // تأخیر / جلو انداختن گروهی (اصلاح‌شده: بدون شرط گذشته‌بودن، با گزینه شامل انجام‌شده‌ها)
     function applyBatchShift(dateISO, deltaMins, includeDone) {
         const delta = Math.round(Number(deltaMins) || 0);
-        if (delta === 0) {
-            showToast('مقدار دقیقه معتبر وارد کنید');
-            return 0;
-        }
+        if (delta === 0) { showToast('مقدار دقیقه معتبر وارد کنید'); return 0; }
         const dayBlocks = getBlocksForDate(dateISO);
         const timedBlocks = dayBlocks.filter(b => b.start !== null && b.end !== null && b.end > b.start);
-        if (!timedBlocks.length) {
-            showToast('هیچ بلاک زمان‌داری در این روز ثبت نشده است');
-            return 0;
-        }
+        if (!timedBlocks.length) { showToast('هیچ بلاک زمان‌داری در این روز ثبت نشده است'); return 0; }
         const eligible = timedBlocks.filter(b => includeDone || !b.done);
-        if (!eligible.length) {
-            showToast('همه بلاک‌های زمان‌دار انجام شده‌اند؛ تیک «شامل انجام‌شده‌ها» را بزنید');
-            return 0;
-        }
+        if (!eligible.length) { showToast('همه بلاک‌های زمان‌دار انجام شده‌اند؛ تیک «شامل انجام‌شده‌ها» را بزنید'); return 0; }
 
         let shiftedCount = 0;
         eligible.forEach(b => {
@@ -1153,9 +1176,7 @@
         const str = String(text || '');
         if (ctx.measureText(str).width <= maxW) return str;
         let out = str;
-        while (out.length > 1 && ctx.measureText(out + '…').width > maxW) {
-            out = out.slice(0, -1);
-        }
+        while (out.length > 1 && ctx.measureText(out + '…').width > maxW) out = out.slice(0, -1);
         return out + '…';
     }
 
@@ -1187,14 +1208,11 @@
         const totalMins = allBlocks.reduce((acc, b) => (b.start !== null && b.end !== null && b.end > b.start ? acc + (b.end - b.start) : acc), 0);
 
         let H = 132;
-        if (!allBlocks.length) {
-            H += 120;
-        } else {
+        if (!allBlocks.length) H += 120;
+        else {
             daysList.forEach(day => {
                 if (scope === 'week') H += 40;
-                day.blocks.forEach(b => {
-                    H += (b.note ? 86 : 68) + 10;
-                });
+                day.blocks.forEach(b => { H += (b.note ? 84 : 64) + 10; });
                 H += 6;
             });
         }
@@ -1208,13 +1226,11 @@
         ctx.scale(dpr, dpr);
         ctx.textBaseline = 'middle';
 
-        // پس‌زمینه و نوار بالایی
         ctx.fillStyle = palette.bg;
         ctx.fillRect(0, 0, W, H);
         ctx.fillStyle = '#10b981';
         ctx.fillRect(0, 0, W, 6);
 
-        // بج tilo در چپ هدر
         drawRoundRect(ctx, PAD, 28, 84, 34, 10);
         ctx.fillStyle = palette.accentSoft;
         ctx.fill();
@@ -1224,7 +1240,6 @@
         ctx.font = `800 16px ${FONT}`;
         ctx.fillText('tilo', PAD + 42, 46);
 
-        // عنوان تاریخ در راست هدر
         const headerInfo = getPersianDateInfo(ui.selectedDate);
         const titleText = scope === 'week'
             ? `برنامه هفتگی (${getPersianDateInfo(ui.weekStartISO).shortDate} تا ${getPersianDateInfo(addDaysISO(ui.weekStartISO, 6)).shortDate})`
@@ -1238,8 +1253,7 @@
 
         ctx.fillStyle = palette.muted;
         ctx.font = `600 13.5px ${FONT}`;
-        const summaryStr = `${doneCount}/${allBlocks.length} انجام‌شده  ·  مجموع: ${fmtDurShort(totalMins)}`;
-        ctx.fillText(summaryStr, W - PAD, 82);
+        ctx.fillText(`${doneCount}/${allBlocks.length} انجام‌شده  ·  مجموع: ${fmtDurShort(totalMins)}`, W - PAD, 82);
 
         ctx.fillStyle = palette.border;
         ctx.fillRect(PAD, 104, W - PAD * 2, 1);
@@ -1270,14 +1284,13 @@
                 }
 
                 day.blocks.forEach(b => {
-                    const cardH = b.note ? 86 : 68;
+                    const cardH = b.note ? 84 : 64;
                     const c = normalizeHex6(b.color);
                     const cat = CATEGORIES[b.category] || CATEGORIES.deep;
                     const hasTime = b.start !== null && b.end !== null && b.end > b.start;
                     const timeStr = hasTime ? `${minutesToHHMM(b.start)} – ${minutesToHHMM(b.end)}` : 'بدون ساعت';
                     const durStr = hasTime ? fmtDurShort(b.end - b.start) : '';
 
-                    // کارت شیشه‌ای رنگی با حاشیه و نوار کناری
                     drawRoundRect(ctx, PAD, y, W - PAD * 2, cardH, 16);
                     ctx.fillStyle = isLight ? hexToRgba(c, 0.14) : hexToRgba(c, 0.22);
                     ctx.fill();
@@ -1289,18 +1302,17 @@
                     ctx.fillStyle = c;
                     ctx.fill();
 
-                    // دایره انجام
                     const chkX = W - PAD - 32;
                     const chkY = y + cardH / 2;
                     ctx.beginPath();
-                    ctx.arc(chkX, chkY, 12, 0, Math.PI * 2);
+                    ctx.arc(chkX, chkY, 11, 0, Math.PI * 2);
                     if (b.done) {
                         ctx.fillStyle = c;
                         ctx.fill();
                         ctx.direction = 'ltr';
                         ctx.textAlign = 'center';
                         ctx.fillStyle = getContrastText(c);
-                        ctx.font = `800 13px ${FONT}`;
+                        ctx.font = `800 12.5px ${FONT}`;
                         ctx.fillText('✓', chkX, chkY + 1);
                     } else {
                         ctx.strokeStyle = c;
@@ -1308,42 +1320,39 @@
                         ctx.stroke();
                     }
 
-                    // عنوان و متا
-                    const titleRight = W - PAD - 56;
-                    const maxTitleW = W - PAD * 2 - 224;
+                    const titleRight = W - PAD - 54;
+                    const maxTitleW = W - PAD * 2 - 220;
                     ctx.direction = 'rtl';
                     ctx.textAlign = 'right';
                     ctx.fillStyle = b.done ? palette.muted : palette.text;
-                    ctx.font = `800 15.5px ${FONT}`;
-                    const domPrefix = b.domino ? '⭐ ' : '';
-                    const trimmedTitle = trimCanvasText(ctx, domPrefix + (b.title || 'بدون عنوان'), maxTitleW);
-                    ctx.fillText(trimmedTitle, titleRight, y + 24);
+                    ctx.font = `800 15px ${FONT}`;
+                    const trimmedTitle = trimCanvasText(ctx, (b.domino ? '⭐ ' : '') + (b.title || 'بدون عنوان'), maxTitleW);
+                    ctx.fillText(trimmedTitle, titleRight, y + 22);
 
                     if (b.done) {
                         const tw = ctx.measureText(trimmedTitle).width;
                         ctx.strokeStyle = palette.muted;
                         ctx.lineWidth = 1.2;
                         ctx.beginPath();
-                        ctx.moveTo(titleRight, y + 24);
-                        ctx.lineTo(titleRight - tw, y + 24);
+                        ctx.moveTo(titleRight, y + 22);
+                        ctx.lineTo(titleRight - tw, y + 22);
                         ctx.stroke();
                     }
 
                     ctx.fillStyle = palette.muted;
                     ctx.font = `600 12px ${FONT}`;
-                    ctx.fillText(`${cat.icon} ${cat.short}${durStr ? '  ·  ' + durStr : ''}`, titleRight, y + 48);
+                    ctx.fillText(`${cat.icon} ${cat.short}${durStr ? '  ·  ' + durStr : ''}`, titleRight, y + 45);
 
                     if (b.note) {
                         ctx.fillStyle = palette.muted;
                         ctx.font = `500 11.5px ${FONT}`;
-                        ctx.fillText(trimCanvasText(ctx, b.note, W - PAD * 2 - 84), titleRight, y + 70);
+                        ctx.fillText(trimCanvasText(ctx, b.note, W - PAD * 2 - 84), titleRight, y + 67);
                     }
 
-                    // کپسول ساعت (LTR انگلیسی) در سمت چپ
                     const badgeW = 132;
-                    const badgeH = 30;
+                    const badgeH = 29;
                     const badgeX = PAD + 14;
-                    const badgeY = y + (b.note ? 16 : 19);
+                    const badgeY = y + (b.note ? 16 : 17.5);
                     drawRoundRect(ctx, badgeX, badgeY, badgeW, badgeH, 9);
                     ctx.fillStyle = c;
                     ctx.fill();
@@ -1359,7 +1368,6 @@
             });
         }
 
-        // فوتر
         ctx.direction = 'rtl';
         ctx.textAlign = 'center';
         ctx.fillStyle = palette.muted;
@@ -1390,16 +1398,13 @@
                 const arr = new Uint8Array(bin.length);
                 for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
                 resolve(new Blob([arr], { type: 'image/png' }));
-            } catch (_) {
-                resolve(null);
-            }
+            } catch (_) { resolve(null); }
         });
     }
 
     function generateSharePreview() {
         try {
-            const canvas = buildShareCanvas(ui.shareScope, ui.shareTheme);
-            ui.shareDataUrl = canvas.toDataURL('image/png');
+            ui.shareDataUrl = buildShareCanvas(ui.shareScope, ui.shareTheme).toDataURL('image/png');
         } catch (err) {
             console.warn('tilo-martell: canvas preview failed', err);
             ui.shareDataUrl = '';
@@ -1408,9 +1413,8 @@
     }
 
     function isMobileDevice() {
-        try {
-            return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || window.innerWidth < 768;
-        } catch (_) { return false; }
+        try { return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || window.innerWidth < 768; }
+        catch (_) { return false; }
     }
 
     async function shareOrDownloadColorfulImage(forceDownload) {
@@ -1469,7 +1473,7 @@
         }
     }
 
-    /* ==================== استایل‌ها (Glassmorphism + مقاومت CSS + روز/شب) ==================== */
+    /* ==================== استایل‌ها (شیشه‌ای سبک و GPU-دوست + حس تقویم گوگل) ==================== */
 
     function injectStyles() {
         if (document.getElementById('tltb-styles')) return;
@@ -1478,35 +1482,48 @@
         style.textContent = `
             /* ---------- متغیرهای محلی ماژول (هماهنگ با تم tilo) ---------- */
             #tltb-root {
-                --tl-radius: var(--t-radius, 14px);
-                --tl-font: Vazirmatn, Tahoma, system-ui, sans-serif;
-                --tl-bg: var(--t-bg, #111916);
-                --tl-card: var(--t-card, #1b2520);
-                --tl-card-2: var(--t-card-hover, #202c26);
-                --tl-inset: var(--t-inset, #15201b);
-                --tl-text: var(--t-text, #edf4ef);
-                --tl-muted: var(--t-muted, #9fb2a7);
-                --tl-border: var(--t-border, #304137);
-                --tl-field-border: var(--t-field-border, #55685d);
-                --tl-accent: var(--t-accent, #a1cfb6);
-                --tl-accent-solid: var(--t-accent-solid, #35634e);
-                --tl-accent-soft: var(--t-accent-soft, rgba(110, 231, 183, 0.14));
+                --tl-font: Vazirmatn, Tahoma, system-ui, -apple-system, sans-serif;
+                --tl-bg: var(--t-bg, #0e1613);
+                --tl-card: var(--t-card, #18231e);
+                --tl-inset: var(--t-inset, #131c18);
+                --tl-text: var(--t-text, #eef5f0);
+                --tl-muted: var(--t-muted, #94aba0);
+                --tl-border: var(--t-border, rgba(161, 207, 182, 0.16));
+                --tl-field-border: var(--t-field-border, rgba(161, 207, 182, 0.28));
+                --tl-accent: var(--t-accent, #7ce4b9);
+                --tl-accent-solid: var(--t-accent-solid, #2b6b4f);
+                --tl-accent-soft: var(--t-accent-soft, rgba(124, 228, 185, 0.14));
                 --tl-on-accent: var(--t-on-accent, #ffffff);
-                --tl-danger: var(--t-danger, #ffb4aa);
-                --tl-warning: var(--t-warning, #e5c58c);
+                --tl-danger: var(--t-danger, #ff9f96);
+                --tl-warning: var(--t-warning, #f2c97d);
                 --tl-now: #f28b82;
-                --tl-glass-base: rgba(24, 34, 29, 0.62);
-                --tl-glass-highlight: rgba(255, 255, 255, 0.12);
-                --tl-glass-shadow: 0 8px 24px rgba(0, 0, 0, 0.26);
-                --tl-glass-blur: 10px;
+                --tl-ease: cubic-bezier(0.22, 1, 0.36, 1);
+                --tl-glass-surface: rgba(255, 255, 255, 0.055);
+                --tl-glass-rim: rgba(255, 255, 255, 0.16);
+                --tl-glass-top: rgba(255, 255, 255, 0.22);
+                --tl-glass-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+                --tl-glass-blur: 8px;
+                --tl-ambient-a: rgba(16, 185, 129, 0.13);
+                --tl-ambient-b: rgba(56, 189, 248, 0.10);
             }
             body.tilo-theme-day #tltb-root {
+                --tl-bg: var(--t-bg, #f2f5f2);
+                --tl-card: var(--t-card, #ffffff);
+                --tl-inset: var(--t-inset, #e8eeea);
+                --tl-text: var(--t-text, #16241d);
+                --tl-muted: var(--t-muted, #51665b);
+                --tl-border: var(--t-border, rgba(22, 36, 29, 0.11));
+                --tl-field-border: var(--t-field-border, rgba(22, 36, 29, 0.22));
+                --tl-accent: var(--t-accent, #1d6b4c);
+                --tl-accent-solid: var(--t-accent-solid, #1d6b4c);
+                --tl-accent-soft: var(--t-accent-soft, rgba(29, 107, 76, 0.11));
                 --tl-now: #d93025;
-                --tl-text: var(--t-text, #1a2720);
-                --tl-muted: var(--t-muted, #4d6055);
-                --tl-glass-base: rgba(255, 255, 255, 0.72);
-                --tl-glass-highlight: rgba(255, 255, 255, 0.85);
-                --tl-glass-shadow: 0 6px 20px rgba(18, 36, 26, 0.08);
+                --tl-glass-surface: rgba(255, 255, 255, 0.64);
+                --tl-glass-rim: rgba(255, 255, 255, 0.88);
+                --tl-glass-top: rgba(255, 255, 255, 0.96);
+                --tl-glass-shadow: 0 4px 14px rgba(18, 36, 26, 0.06);
+                --tl-ambient-a: rgba(16, 185, 129, 0.11);
+                --tl-ambient-b: rgba(99, 102, 241, 0.08);
             }
 
             /* ---------- لانچر و پنهان‌سازی هنگام باز بودن ---------- */
@@ -1525,10 +1542,10 @@
                 align-items: center;
                 gap: 7px;
                 min-height: 44px;
-                background: var(--t-accent-solid, #35634e);
+                background: var(--t-accent-solid, #2b6b4f);
                 color: var(--t-on-accent, #ffffff);
-                border: 1px solid var(--t-border, #3a4c40);
-                border-radius: 13px;
+                border: 1px solid var(--t-border, rgba(255, 255, 255, 0.18));
+                border-radius: 14px;
                 padding: 8px 14px;
                 font-family: Vazirmatn, Tahoma, sans-serif;
                 font-size: 12.5px;
@@ -1536,7 +1553,7 @@
                 cursor: pointer;
                 direction: rtl;
                 touch-action: manipulation;
-                box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+                box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
             }
             body.tltb-planner-open #tn2-fab,
             body.tltb-planner-open #tilo-martell-launcher,
@@ -1547,64 +1564,67 @@
                 pointer-events: none !important;
             }
 
-            /* ---------- ریشه اورلی (مقاوم در برابر body > div:not(#app) { display:none!important }) ---------- */
+            /* ---------- ریشه اورلی (مقاوم در برابر body > div:not(#app){display:none!important}) ---------- */
             html body > #tltb-root {
                 position: fixed !important;
                 inset: 0 !important;
                 z-index: 2147483000 !important;
                 display: none !important;
+                pointer-events: none !important;
                 font-family: var(--tl-font);
                 direction: rtl;
             }
-            html body > #tltb-root.is-open { display: block !important; }
+            html body > #tltb-root.is-open {
+                display: block !important;
+                pointer-events: auto !important;
+            }
             #tltb-root * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
+            /* اسکریم سبک بدون blur تمام‌صفحه (رفع لگ روی موبایل و لپ‌تاپ) */
             .tl-scrim {
                 position: absolute;
                 inset: 0;
-                background: var(--t-overlay, rgba(8, 14, 11, 0.74));
+                background: rgba(6, 12, 9, 0.68);
             }
 
+            /* پس‌زمینه لطیف محیطی برای جان بخشیدن به کارت‌های شیشه‌ای (کاملاً ایستا و بدون هزینه GPU) */
             .tl-panel {
                 position: absolute;
                 inset: 0;
                 display: flex;
                 flex-direction: column;
-                background:
-                    radial-gradient(circle at 85% 6%, color-mix(in srgb, var(--tl-accent) 10%, transparent), transparent 44%),
-                    radial-gradient(circle at 12% 38%, rgba(56, 189, 248, 0.06), transparent 42%),
-                    var(--tl-bg);
+                background-color: var(--tl-bg);
+                background-image:
+                    radial-gradient(ellipse 68% 42% at 88% 8%, var(--tl-ambient-a), transparent 70%),
+                    radial-gradient(ellipse 56% 38% at 12% 92%, var(--tl-ambient-b), transparent 70%);
                 color: var(--tl-text);
                 overflow: hidden;
                 padding-bottom: env(safe-area-inset-bottom, 0px);
-            }
-            @supports not (background: color-mix(in srgb, red 10%, blue)) {
-                .tl-panel { background: var(--tl-bg); }
             }
 
             /* ---------- هدر ---------- */
             .tl-head {
                 flex: none;
                 display: flex;
-                align-items: flex-start;
+                align-items: center;
                 gap: 8px;
-                padding: 14px 16px 8px;
-                padding-top: calc(14px + env(safe-area-inset-top, 0px));
+                padding: 12px 14px 8px;
+                padding-top: calc(12px + env(safe-area-inset-top, 0px));
             }
             .tl-head-title { flex: 1; min-width: 0; direction: rtl; text-align: right; }
             .tl-head-title b {
                 display: block;
-                font-size: 19.5px;
+                font-size: 18px;
                 font-weight: 800;
-                line-height: 1.35;
-                letter-spacing: -0.2px;
+                line-height: 1.3;
+                letter-spacing: -0.25px;
             }
             .tl-head-title span {
                 display: block;
-                font-size: 12px;
+                font-size: 11.5px;
                 color: var(--tl-muted);
                 font-weight: 600;
-                margin-top: 2px;
+                margin-top: 1px;
                 font-variant-numeric: tabular-nums;
             }
             .tl-head-actions { flex: none; display: flex; align-items: center; gap: 6px; }
@@ -1613,11 +1633,13 @@
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                width: 44px;
-                height: 44px;
-                border-radius: 13px;
+                min-width: 40px;
+                min-height: 40px;
+                width: 40px;
+                height: 40px;
+                border-radius: 12px;
                 border: 1px solid var(--tl-border);
-                background: var(--tl-card);
+                background: var(--tl-glass-surface);
                 color: var(--tl-text);
                 font-size: 17px;
                 cursor: pointer;
@@ -1625,81 +1647,111 @@
                 font-weight: 700;
                 line-height: 1;
                 touch-action: manipulation;
+                transition: transform 0.14s var(--tl-ease), background-color 0.15s ease;
             }
-            .tl-iconbtn:active { transform: scale(0.95); }
-            .tl-iconbtn.is-ghost { border-color: transparent; background: transparent; color: var(--tl-muted); font-size: 19px; }
+            .tl-iconbtn:active { transform: scale(0.93); }
+            .tl-iconbtn.is-ghost { border-color: transparent; background: transparent; color: var(--tl-muted); font-size: 18px; }
             .tl-today-btn {
                 flex: none;
                 display: inline-flex;
                 align-items: center;
-                height: 44px;
+                min-height: 40px;
                 padding: 0 13px;
-                border-radius: 13px;
-                border: 1px solid transparent;
+                border-radius: 12px;
+                border: 1px solid color-mix(in srgb, var(--tl-accent) 32%, transparent);
                 background: var(--tl-accent-soft);
                 color: var(--tl-accent);
                 font-family: var(--tl-font);
-                font-size: 12.5px;
+                font-size: 12px;
                 font-weight: 800;
                 cursor: pointer;
                 touch-action: manipulation;
+                transition: transform 0.14s var(--tl-ease);
             }
+            .tl-today-btn:active { transform: scale(0.95); }
 
-            /* ---------- سوییچ نما ---------- */
+            /* ---------- سوییچ سه نما (سبک تقویم گوگل / iOS Pill) ---------- */
             .tl-viewbar {
                 flex: none;
                 display: grid;
                 grid-template-columns: repeat(3, 1fr);
                 gap: 4px;
-                margin: 0 16px 10px;
-                padding: 4px;
-                background: var(--tl-inset);
+                margin: 0 14px 8px;
+                padding: 3px;
+                background: var(--tl-glass-surface);
                 border: 1px solid var(--tl-border);
-                border-radius: 14px;
+                border-radius: 13px;
+                box-shadow: inset 0 1px 0 var(--tl-glass-top);
             }
             .tl-seg {
-                min-height: 38px;
+                min-height: 35px;
                 border: none;
                 border-radius: 10px;
                 background: transparent;
                 color: var(--tl-muted);
                 font-family: var(--tl-font);
-                font-size: 12.5px;
+                font-size: 12px;
                 font-weight: 700;
                 cursor: pointer;
                 touch-action: manipulation;
+                transition: background-color 0.16s var(--tl-ease), color 0.16s ease, box-shadow 0.16s ease;
             }
             .tl-seg.is-on {
                 background: var(--tl-card);
                 color: var(--tl-text);
-                box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
             }
 
-            /* ---------- نوار هفته ---------- */
-            .tl-week {
+            /* ---------- نوار ۷ روزه با ناوبری سریع هفته (مثل Google Calendar) ---------- */
+            .tl-week-wrap {
                 flex: none;
+                display: flex;
+                align-items: center;
+                gap: 4px;
+                padding: 0 10px 8px;
+            }
+            .tl-week-navbtn {
+                flex: none;
+                width: 28px;
+                min-height: 44px;
+                border: none;
+                border-radius: 10px;
+                background: transparent;
+                color: var(--tl-muted);
+                font-size: 17px;
+                font-weight: 800;
+                cursor: pointer;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                touch-action: manipulation;
+            }
+            .tl-week-navbtn:active { background: var(--tl-glass-surface); color: var(--tl-text); }
+            .tl-week {
+                flex: 1;
                 display: grid;
                 grid-template-columns: repeat(7, 1fr);
-                gap: 5px;
-                padding: 0 16px 10px;
+                gap: 4px;
             }
             .tl-week-day {
                 display: flex;
                 flex-direction: column;
                 align-items: center;
                 justify-content: center;
-                gap: 2px;
-                height: 54px;
-                border-radius: 14px;
+                gap: 1px;
+                min-height: 48px;
+                border-radius: 13px;
                 border: 1px solid transparent;
                 background: transparent;
                 color: var(--tl-muted);
                 cursor: pointer;
                 font-family: var(--tl-font);
                 touch-action: manipulation;
+                transition: background-color 0.15s var(--tl-ease), transform 0.12s var(--tl-ease);
             }
+            .tl-week-day:active { transform: scale(0.94); }
             .tl-week-day b {
-                font-size: 15px;
+                font-size: 14px;
                 font-weight: 800;
                 color: var(--tl-text);
                 font-variant-numeric: tabular-nums;
@@ -1707,172 +1759,186 @@
             }
             .tl-week-day i {
                 font-style: normal;
-                font-size: 10px;
+                font-size: 9.5px;
                 font-weight: 700;
                 opacity: 0.85;
                 line-height: 1.2;
             }
             .tl-week-day .tl-dot {
-                width: 5px;
-                height: 5px;
+                width: 4.5px;
+                height: 4.5px;
                 border-radius: 50%;
                 background: transparent;
-                margin-top: 1px;
+                margin-top: 2px;
             }
             .tl-week-day.has-plan .tl-dot { background: var(--tl-accent); }
-            .tl-week-day.is-selected { background: var(--tl-accent-solid); }
+            .tl-week-day.is-selected {
+                background: var(--tl-accent-solid);
+                box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+            }
             .tl-week-day.is-selected b,
             .tl-week-day.is-selected i { color: var(--tl-on-accent); }
             .tl-week-day.is-selected .tl-dot { background: var(--tl-on-accent); }
-            .tl-week-day.is-today:not(.is-selected) { border-color: var(--tl-accent); }
+            .tl-week-day.is-today:not(.is-selected) {
+                border-color: color-mix(in srgb, var(--tl-accent) 60%, transparent);
+                background: var(--tl-accent-soft);
+            }
             .tl-week-day.is-today:not(.is-selected) b { color: var(--tl-accent); }
 
-            /* ---------- خلاصه روز ---------- */
+            /* ---------- خلاصه روز (شیشه‌ای و فشرده) ---------- */
             .tl-summary {
                 flex: none;
-                margin: 0 16px 10px;
-                padding: 11px 14px;
-                background: var(--tl-card);
+                margin: 0 14px 8px;
+                padding: 9px 12px;
+                background: var(--tl-glass-surface);
                 border: 1px solid var(--tl-border);
-                border-radius: 16px;
+                border-radius: 14px;
+                box-shadow: inset 0 1px 0 var(--tl-glass-top);
             }
             .tl-summary-row {
                 display: flex;
                 align-items: center;
-                gap: 8px;
-                font-size: 12.5px;
+                gap: 7px;
+                font-size: 12px;
                 color: var(--tl-muted);
                 font-weight: 600;
+                flex-wrap: wrap;
             }
             .tl-summary-row b { color: var(--tl-text); font-weight: 800; font-variant-numeric: tabular-nums; }
-            .tl-summary-dur { font-variant-numeric: tabular-nums; }
+            .tl-summary-dur { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
             .tl-allbtn {
                 margin-inline-start: auto;
                 flex: none;
                 display: inline-flex;
                 align-items: center;
-                gap: 5px;
-                min-height: 32px;
+                gap: 4px;
+                min-height: 28px;
                 padding: 0 10px;
-                border-radius: 10px;
+                border-radius: 9px;
                 border: 1px solid var(--tl-border);
-                background: var(--tl-inset);
+                background: var(--tl-card);
                 color: var(--tl-muted);
                 font-family: var(--tl-font);
-                font-size: 11px;
+                font-size: 10.5px;
                 font-weight: 700;
                 cursor: pointer;
                 touch-action: manipulation;
             }
             .tl-allbtn.is-done { color: var(--tl-accent); border-color: var(--tl-accent); }
             .tl-progress {
-                height: 5px;
+                height: 4px;
                 border-radius: 99px;
-                background: var(--tl-inset);
-                margin-top: 9px;
+                background: rgba(128, 128, 128, 0.18);
+                margin-top: 7px;
                 overflow: hidden;
             }
             .tl-progress span {
                 display: block;
                 height: 100%;
                 border-radius: 99px;
-                background: var(--tl-accent);
-                transition: width 0.2s ease;
+                background: linear-gradient(90deg, var(--tl-accent-solid), var(--tl-accent));
+                transition: width 0.28s var(--tl-ease);
             }
 
             /* ---------- بدنه ---------- */
             .tl-body {
                 flex: 1;
+                min-height: 0;
                 overflow-y: auto;
                 overscroll-behavior: contain;
                 -webkit-overflow-scrolling: touch;
-                padding: 2px 16px 124px;
+                padding: 2px 14px 108px;
             }
             .tl-empty {
                 text-align: center;
-                padding: 44px 20px;
+                padding: 40px 20px;
                 color: var(--tl-muted);
-                font-size: 13px;
-                line-height: 2;
+                font-size: 12.5px;
+                line-height: 1.95;
             }
-            .tl-empty b { display: block; font-size: 15px; color: var(--tl-text); font-weight: 800; margin-bottom: 4px; }
+            .tl-empty b { display: block; font-size: 14.5px; color: var(--tl-text); font-weight: 800; margin-bottom: 4px; }
 
-            /* ==================== کارت بلاک لیست (Glassmorphism شیشه‌ای رنگی و خوانا) ==================== */
+            /* ---------- کارت لیست شیشه‌ای جمع‌وجور (Compact Frosted Glass — سریع و 60fps) ---------- */
             .tl-card {
                 position: relative;
                 display: flex;
                 flex-direction: column;
-                margin-bottom: 11px;
-                border-radius: 18px;
-                background: var(--tone-bg, var(--tl-glass-base));
-                border: 1px solid var(--tone-bd, rgba(255, 255, 255, 0.14));
-                box-shadow: inset 0 1px 0 var(--tl-glass-highlight), var(--tl-glass-shadow);
-                -webkit-backdrop-filter: blur(var(--tl-glass-blur)) saturate(140%);
-                backdrop-filter: blur(var(--tl-glass-blur)) saturate(140%);
+                margin-bottom: 7px;
+                border-radius: 15px;
+                background: var(--tl-glass-surface);
+                border: 1px solid var(--tl-glass-rim);
                 color: var(--tl-text);
                 overflow: hidden;
+                contain: layout style paint;
+                box-shadow: inset 0 1px 0 var(--tl-glass-top), var(--tl-glass-shadow);
+                backdrop-filter: blur(var(--tl-glass-blur));
+                -webkit-backdrop-filter: blur(var(--tl-glass-blur));
+                transition: transform 0.14s var(--tl-ease), opacity 0.16s ease, border-color 0.16s ease;
             }
             .tl-card[data-tone] {
-                background:
-                    linear-gradient(135deg, color-mix(in srgb, var(--tone) 24%, var(--tl-glass-base)), color-mix(in srgb, var(--tone) 12%, var(--tl-glass-base)));
-                border-color: color-mix(in srgb, var(--tone) 36%, rgba(255, 255, 255, 0.18));
+                background: linear-gradient(
+                    135deg,
+                    color-mix(in srgb, var(--tone) 20%, var(--tl-glass-surface)) 0%,
+                    color-mix(in srgb, var(--tone) 8%, var(--tl-glass-surface)) 100%
+                );
+                border-color: color-mix(in srgb, var(--tone) 34%, var(--tl-glass-rim));
             }
             body.tilo-theme-day .tl-card[data-tone] {
-                background:
-                    linear-gradient(135deg, color-mix(in srgb, var(--tone) 16%, rgba(255, 255, 255, 0.84)), color-mix(in srgb, var(--tone) 8%, rgba(255, 255, 255, 0.78)));
-                border-color: color-mix(in srgb, var(--tone) 34%, rgba(255, 255, 255, 0.7));
-            }
-            @supports not (backdrop-filter: blur(1px)) {
-                .tl-card, .tl-card[data-tone] {
-                    -webkit-backdrop-filter: none;
-                    backdrop-filter: none;
-                    background: var(--tone-fallback, var(--tl-card));
-                }
+                background: linear-gradient(
+                    135deg,
+                    color-mix(in srgb, var(--tone) 14%, rgba(255, 255, 255, 0.72)) 0%,
+                    color-mix(in srgb, var(--tone) 5%, rgba(255, 255, 255, 0.62)) 100%
+                );
+                border-color: color-mix(in srgb, var(--tone) 30%, rgba(255, 255, 255, 0.92));
             }
             @supports not (background: color-mix(in srgb, red 10%, blue)) {
                 .tl-card[data-tone] {
-                    background: var(--tone-bg, var(--tl-card));
-                    border-color: var(--tone-bd, var(--tl-border));
+                    background: var(--tone-fallback, var(--tl-card));
+                    border-color: var(--tone-border, var(--tl-border));
+                }
+            }
+            @supports not (backdrop-filter: blur(1px)) {
+                .tl-card[data-tone] {
+                    background: var(--tone-fallback, var(--tl-card));
                 }
             }
             .tl-card[data-tone]::before {
                 content: '';
                 position: absolute;
-                top: 12px;
-                bottom: 12px;
+                top: 8px;
+                bottom: 8px;
                 right: 0;
                 width: 3.5px;
-                border-radius: 3px 0 0 3px;
+                border-radius: 4px 0 0 4px;
                 background: var(--tone);
-                opacity: 0.95;
                 pointer-events: none;
             }
-            .tl-card-row {
+            .tl-card-top {
                 display: flex;
-                align-items: flex-start;
-                gap: 11px;
-                padding: 13px 15px 13px 11px;
-                min-width: 0;
+                align-items: center;
+                gap: 9px;
+                padding: 8px 11px 8px 9px;
             }
             .tl-check {
                 flex: none;
-                width: 36px;
-                height: 36px;
-                margin-top: 2px;
+                width: 28px;
+                height: 28px;
                 border-radius: 50%;
                 border: 2px solid var(--tone, var(--tl-accent));
-                background: var(--tone-bg-soft, rgba(255, 255, 255, 0.06));
+                background: rgba(255, 255, 255, 0.08);
                 color: transparent;
                 cursor: pointer;
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                font-size: 15px;
+                font-size: 13px;
                 font-weight: 900;
                 padding: 0;
                 line-height: 1;
                 touch-action: manipulation;
+                transition: transform 0.14s var(--tl-ease), background-color 0.16s ease;
             }
+            .tl-check:active { transform: scale(0.88); }
             .tl-card.is-done .tl-check {
                 background: var(--tone, var(--tl-accent));
                 color: var(--tone-fg, #ffffff);
@@ -1883,38 +1949,58 @@
                 cursor: pointer;
                 text-align: right;
             }
-            .tl-time {
+            .tl-meta-line {
                 display: flex;
                 align-items: center;
-                gap: 8px;
+                gap: 6px;
                 flex-wrap: wrap;
-                font-size: 12.5px;
-                font-weight: 800;
-                color: var(--tone-ink, var(--tone, var(--tl-accent)));
-                line-height: 1.4;
+                line-height: 1.3;
             }
             .tl-time-range {
+                font-size: 11.5px;
+                font-weight: 800;
+                color: var(--tone-text, var(--tl-accent));
                 direction: ltr;
                 unicode-bidi: isolate;
                 font-variant-numeric: tabular-nums;
                 letter-spacing: 0.2px;
             }
-            .tl-time .tl-dur {
-                font-size: 11px;
+            .tl-dur {
+                font-size: 10px;
                 font-weight: 700;
                 color: var(--tl-muted);
                 direction: ltr;
                 unicode-bidi: isolate;
                 font-variant-numeric: tabular-nums;
-                padding: 1px 7px;
+                background: rgba(0, 0, 0, 0.14);
+                padding: 1px 6px;
                 border-radius: 99px;
-                background: rgba(128, 128, 128, 0.14);
             }
-            .tl-title {
-                margin-top: 4px;
-                font-size: 15.5px;
+            body.tilo-theme-day .tl-dur { background: rgba(18, 36, 26, 0.07); }
+            .tl-chip {
+                display: inline-flex;
+                align-items: center;
+                gap: 3px;
+                height: 19px;
+                padding: 0 7px;
+                border-radius: 99px;
+                font-size: 10px;
                 font-weight: 800;
-                line-height: 1.48;
+                background: rgba(0, 0, 0, 0.14);
+                color: var(--tone-text, var(--tl-accent));
+                border: 1px solid var(--tone-border, var(--tl-border));
+            }
+            body.tilo-theme-day .tl-chip { background: rgba(255, 255, 255, 0.72); }
+            .tl-chip.domino {
+                color: var(--tl-warning);
+                border-color: rgba(245, 158, 11, 0.45);
+            }
+            body.tilo-theme-day .tl-chip.domino { color: #b45309; }
+            .tl-title {
+                margin-top: 3px;
+                font-size: 13.8px;
+                font-weight: 800;
+                line-height: 1.42;
                 color: var(--tl-text);
                 overflow: hidden;
                 text-overflow: ellipsis;
@@ -1923,124 +2009,36 @@
                 -webkit-box-orient: vertical;
             }
             .tl-note {
-                margin-top: 4px;
-                font-size: 12px;
+                margin-top: 2px;
+                font-size: 11px;
                 color: var(--tl-muted);
-                line-height: 1.65;
+                line-height: 1.5;
                 overflow: hidden;
                 text-overflow: ellipsis;
                 white-space: nowrap;
             }
             .tl-note.is-expanded {
                 white-space: normal;
-                background: rgba(0, 0, 0, 0.12);
-                padding: 6px 9px;
-                border-radius: 10px;
+                margin-top: 4px;
+                background: rgba(0, 0, 0, 0.14);
+                padding: 5px 8px;
+                border-radius: 9px;
             }
-            body.tilo-theme-day .tl-note.is-expanded {
-                background: rgba(0, 0, 0, 0.045);
-            }
-            .tl-meta {
-                display: flex;
-                align-items: center;
-                gap: 6px;
-                margin-top: 8px;
-                flex-wrap: wrap;
-            }
-            .tl-chip {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                height: 23px;
-                padding: 0 9px;
-                border-radius: 99px;
-                font-size: 10.5px;
-                font-weight: 800;
-                background: rgba(0, 0, 0, 0.16);
-                color: var(--tl-muted);
-                border: 1px solid rgba(255, 255, 255, 0.1);
-            }
-            body.tilo-theme-day .tl-chip {
-                background: rgba(255, 255, 255, 0.65);
-                border-color: rgba(0, 0, 0, 0.08);
-            }
-            .tl-chip.tone {
-                color: var(--tone-ink, var(--tone, var(--tl-accent)));
-                border-color: var(--tone-bd, var(--tl-border));
-            }
-            .tl-chip.domino {
-                color: #b45309;
-                background: rgba(245, 158, 11, 0.16);
-                border-color: rgba(245, 158, 11, 0.36);
-            }
-            body:not(.tilo-theme-day) .tl-chip.domino { color: #fcd34d; }
+            body.tilo-theme-day .tl-note.is-expanded { background: rgba(18, 36, 26, 0.05); }
 
             .tl-card-side {
                 flex: none;
                 display: flex;
-                flex-direction: column;
                 align-items: center;
                 gap: 4px;
             }
             .tl-mini-btn {
-                width: 36px;
-                height: 36px;
-                border-radius: 11px;
-                border: 1px solid rgba(255, 255, 255, 0.1);
-                background: rgba(0, 0, 0, 0.14);
-                color: var(--tl-muted);
-                font-size: 14px;
-                font-weight: 800;
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                padding: 0;
-                touch-action: manipulation;
-            }
-            body.tilo-theme-day .tl-mini-btn {
-                background: rgba(255, 255, 255, 0.65);
-                border-color: rgba(0, 0, 0, 0.08);
-            }
-            .tl-mini-btn.is-on {
-                color: var(--tone-ink, var(--tl-accent));
-                border-color: var(--tone, var(--tl-accent));
-                background: var(--tone-bg-soft, var(--tl-accent-soft));
-            }
-            .tl-mini-btn.is-star {
-                color: #f59e0b;
-                border-color: rgba(245, 158, 11, 0.42);
-                background: rgba(245, 158, 11, 0.14);
-            }
-
-            /* ردیف اکشن جمع‌وجور زیر کارت (↑/↓، -15/+15، ویرایش، تایمر، حذف) */
-            .tl-card-actions {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                justify-content: space-between;
-                gap: 6px;
-                padding: 9px 12px;
-                border-top: 1px solid rgba(255, 255, 255, 0.1);
-                background: rgba(0, 0, 0, 0.18);
-            }
-            body.tilo-theme-day .tl-card-actions {
-                border-top-color: rgba(0, 0, 0, 0.07);
-                background: rgba(255, 255, 255, 0.52);
-            }
-            .tl-act-grp {
-                display: flex;
-                align-items: center;
-                gap: 5px;
-                flex-wrap: wrap;
-            }
-            .tl-act-btn {
-                min-width: 34px;
-                min-height: 34px;
-                padding: 0 9px;
-                border-radius: 10px;
-                border: 1px solid var(--tl-border);
-                background: var(--tl-card);
+                min-width: 31px;
+                min-height: 31px;
+                padding: 0 7px;
+                border-radius: 9px;
+                border: 1px solid rgba(255, 255, 255, 0.12);
+                background: rgba(0, 0, 0, 0.16);
                 color: var(--tl-text);
                 font-family: var(--tl-font);
                 font-size: 11.5px;
@@ -2052,31 +2050,60 @@
                 gap: 4px;
                 touch-action: manipulation;
                 font-variant-numeric: tabular-nums;
+                transition: transform 0.12s var(--tl-ease), background-color 0.14s ease;
             }
-            .tl-act-btn.ltr { direction: ltr; unicode-bidi: isolate; }
-            .tl-act-btn.accent { color: var(--tl-accent); border-color: var(--tl-accent); background: var(--tl-accent-soft); }
-            .tl-act-btn.danger { color: var(--tl-danger); border-color: color-mix(in srgb, var(--tl-danger) 45%, transparent); }
-            .tl-act-btn:disabled { opacity: 0.34; cursor: default; }
+            body.tilo-theme-day .tl-mini-btn {
+                background: rgba(255, 255, 255, 0.78);
+                border-color: rgba(18, 36, 26, 0.11);
+            }
+            .tl-mini-btn:active { transform: scale(0.92); }
+            .tl-mini-btn.is-on {
+                background: var(--tl-accent-soft);
+                border-color: var(--tl-accent);
+                color: var(--tl-accent);
+            }
+            .tl-mini-btn.is-star { color: var(--tl-warning); border-color: rgba(245, 158, 11, 0.45); }
+            body.tilo-theme-day .tl-mini-btn.is-star { color: #b45309; }
+            .tl-mini-btn.is-danger { color: var(--tl-danger); }
+            body.tilo-theme-day .tl-mini-btn.is-danger { color: #c53030; }
+            .tl-mini-btn:disabled { opacity: 0.34; cursor: default; }
+
+            .tl-card-actions {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 6px;
+                flex-wrap: wrap;
+                padding: 7px 10px 8px;
+                border-top: 1px solid rgba(255, 255, 255, 0.1);
+                background: rgba(0, 0, 0, 0.18);
+            }
+            body.tilo-theme-day .tl-card-actions {
+                border-top-color: rgba(18, 36, 26, 0.08);
+                background: rgba(255, 255, 255, 0.6);
+            }
+            .tl-act-grp { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+            .tl-ltr { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
 
             .tl-card.is-done .tl-title { color: var(--tl-muted); text-decoration: line-through; text-decoration-thickness: 1.5px; }
-            .tl-card.is-done { opacity: 0.7; }
+            .tl-card.is-done { opacity: 0.72; }
 
-            /* ---------- محور ساعتی ---------- */
+            /* ---------- محور ساعتی (سبک تقویم گوگل + ضدهم‌پوشانی قطعی) ---------- */
             .tl-hr-hint {
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
                 gap: 8px;
-                padding: 0 2px 10px;
-                font-size: 11.5px;
+                padding: 0 2px 8px;
+                font-size: 11px;
                 color: var(--tl-muted);
                 font-weight: 600;
             }
             .tl-hint-btn {
                 flex: none;
-                min-height: 32px;
+                min-height: 30px;
                 padding: 0 10px;
-                border-radius: 10px;
+                border-radius: 9px;
                 border: 1px solid var(--tl-border);
                 background: var(--tl-card);
                 color: var(--tl-accent);
@@ -2084,18 +2111,19 @@
                 font-size: 11px;
                 font-weight: 800;
                 cursor: pointer;
+                touch-action: manipulation;
             }
-            .tl-untimed { margin-bottom: 12px; }
+            .tl-untimed { margin-bottom: 10px; }
             .tl-untimed-label {
-                font-size: 11px;
+                font-size: 10.5px;
                 font-weight: 800;
                 color: var(--tl-muted);
-                margin: 0 2px 6px;
+                margin: 0 2px 5px;
             }
             .tl-hr-day {
                 position: relative;
                 display: grid;
-                grid-template-columns: 52px minmax(0, 1fr);
+                grid-template-columns: 50px minmax(0, 1fr);
                 direction: ltr;
                 user-select: none;
                 margin-top: 4px;
@@ -2105,7 +2133,7 @@
                 position: absolute;
                 right: 8px;
                 transform: translateY(-50%);
-                font-size: 11px;
+                font-size: 10.5px;
                 font-weight: 700;
                 color: var(--tl-muted);
                 font-variant-numeric: tabular-nums;
@@ -2115,27 +2143,22 @@
             .tl-hr-canvas {
                 position: relative;
                 height: 100%;
-                border-left: 1px solid color-mix(in srgb, var(--tl-border) 75%, transparent);
-            }
-            @supports not (border-left: 1px solid color-mix(in srgb, red 10%, blue)) {
-                .tl-hr-canvas { border-left: 1px solid var(--tl-border); }
+                border-left: 1px solid var(--tl-border);
             }
             .tl-hr-line {
                 position: absolute;
                 left: 0;
                 right: 0;
                 height: 1px;
-                background: color-mix(in srgb, var(--tl-border) 55%, transparent);
+                background: var(--tl-border);
+                opacity: 0.65;
                 pointer-events: none;
                 z-index: 0;
             }
             .tl-hr-line.is-half {
                 background: transparent;
-                border-top: 1px dashed color-mix(in srgb, var(--tl-border) 35%, transparent);
-            }
-            @supports not (background: color-mix(in srgb, red 10%, blue)) {
-                .tl-hr-line { background: var(--tl-border); }
-                .tl-hr-line.is-half { background: transparent; border-top: 1px dashed var(--tl-border); }
+                border-top: 1px dashed var(--tl-border);
+                opacity: 0.32;
             }
             .tl-hr-hit {
                 position: absolute;
@@ -2149,29 +2172,35 @@
                 cursor: pointer;
                 touch-action: manipulation;
             }
-            .tl-hr-hit:hover { background: color-mix(in srgb, var(--tl-accent) 8%, transparent); }
-            .tl-hr-hit:active { background: color-mix(in srgb, var(--tl-accent) 18%, transparent); }
+            .tl-hr-hit:hover { background: var(--tl-accent-soft); }
             .tl-hr-event {
                 position: absolute;
                 z-index: 3;
-                border-radius: 11px;
+                border-radius: 10px;
                 overflow: hidden;
                 display: flex;
                 align-items: stretch;
                 direction: rtl;
                 cursor: pointer;
-                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
-                transition: opacity 0.15s ease, filter 0.14s ease;
+                border: 1px solid rgba(255, 255, 255, 0.22);
+                box-shadow: 0 2px 7px rgba(0, 0, 0, 0.18);
+                contain: layout style paint;
+                transition: transform 0.12s var(--tl-ease), opacity 0.15s ease;
             }
-            .tl-hr-event:active { filter: brightness(1.07); }
-            .tl-hr-event.is-done { opacity: 0.54; }
+            .tl-hr-event:active { transform: scale(0.99); }
+            .tl-hr-event.is-done { opacity: 0.52; }
             .tl-hr-event.is-done .tl-hr-title { text-decoration: line-through; }
-            .tl-hr-event.is-domino { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.65), 0 2px 8px rgba(0, 0, 0, 0.18); }
+            .tl-hr-event.is-domino { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.72), 0 3px 10px rgba(0, 0, 0, 0.22); }
+            .tl-hr-accent {
+                width: 4px;
+                flex: none;
+                background: var(--ev-bar, rgba(0, 0, 0, 0.28));
+            }
             .tl-hr-check {
-                width: 34px;
+                width: 30px;
                 flex: none;
                 border: none;
-                background: rgba(0, 0, 0, 0.15);
+                background: rgba(0, 0, 0, 0.12);
                 color: inherit;
                 display: flex;
                 align-items: center;
@@ -2181,14 +2210,14 @@
                 touch-action: manipulation;
             }
             .tl-hr-checkbox {
-                width: 17px;
-                height: 17px;
+                width: 16px;
+                height: 16px;
                 border-radius: 5px;
                 border: 1.8px solid currentColor;
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                font-size: 10.5px;
+                font-size: 10px;
                 font-weight: 900;
                 line-height: 1;
             }
@@ -2198,7 +2227,7 @@
             .tl-hr-body {
                 flex: 1;
                 min-width: 0;
-                padding: 4px 8px;
+                padding: 3px 7px;
                 display: flex;
                 flex-direction: column;
                 justify-content: center;
@@ -2206,23 +2235,23 @@
                 text-align: right;
             }
             .tl-hr-title {
-                font-size: 12.5px;
+                font-size: 12px;
                 font-weight: 800;
-                line-height: 1.3;
+                line-height: 1.25;
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
             }
             .tl-hr-time {
-                font-size: 10.5px;
+                font-size: 10px;
                 font-weight: 700;
-                opacity: 0.92;
+                opacity: 0.9;
                 direction: ltr;
                 unicode-bidi: isolate;
                 text-align: right;
                 font-variant-numeric: tabular-nums;
             }
-            .tl-hr-nudges {
+            .tl-hr-nudge {
                 flex: none;
                 display: flex;
                 flex-direction: column;
@@ -2231,16 +2260,16 @@
                 padding: 2px 4px;
                 background: rgba(0, 0, 0, 0.14);
             }
-            .tl-hr-nbtn {
+            .tl-hr-nudge button {
                 border: none;
-                background: rgba(255, 255, 255, 0.16);
-                color: inherit;
                 border-radius: 5px;
-                font-size: 9.5px;
+                background: rgba(255, 255, 255, 0.2);
+                color: inherit;
+                font-size: 9px;
                 font-weight: 800;
                 padding: 2px 4px;
-                line-height: 1.1;
                 cursor: pointer;
+                line-height: 1.1;
                 direction: ltr;
                 font-variant-numeric: tabular-nums;
                 touch-action: manipulation;
@@ -2262,6 +2291,7 @@
                 height: 10px;
                 border-radius: 50%;
                 background: var(--tl-now);
+                box-shadow: 0 0 0 3px rgba(242, 139, 130, 0.24);
             }
             .tl-hr-now-pill {
                 position: absolute;
@@ -2275,7 +2305,6 @@
                 border-radius: 6px;
                 font-variant-numeric: tabular-nums;
                 direction: ltr;
-                letter-spacing: 0.2px;
             }
 
             /* ---------- نمای ماه ---------- */
@@ -2285,16 +2314,16 @@
                 align-items: center;
                 justify-content: space-between;
                 gap: 8px;
-                padding: 0 16px 10px;
+                padding: 0 14px 8px;
             }
-            .tl-month-nav .tl-iconbtn { width: 40px; height: 40px; font-size: 18px; }
-            .tl-month-title { font-size: 15.5px; font-weight: 800; font-variant-numeric: tabular-nums; }
+            .tl-month-nav .tl-iconbtn { min-width: 38px; min-height: 38px; width: 38px; height: 38px; font-size: 18px; }
+            .tl-month-title { font-size: 15px; font-weight: 800; }
             .tl-month-dow {
                 flex: none;
                 display: grid;
                 grid-template-columns: repeat(7, 1fr);
                 gap: 4px;
-                padding: 0 16px 6px;
+                padding: 0 14px 5px;
             }
             .tl-month-dow span {
                 text-align: center;
@@ -2306,14 +2335,13 @@
                 display: grid;
                 grid-template-columns: repeat(7, 1fr);
                 gap: 4px;
-                padding: 0 16px;
             }
             .tl-month-cell {
                 position: relative;
-                min-height: 52px;
+                min-height: 50px;
                 border-radius: 12px;
                 border: 1px solid transparent;
-                background: transparent;
+                background: var(--tl-glass-surface);
                 color: var(--tl-text);
                 display: flex;
                 flex-direction: column;
@@ -2324,10 +2352,12 @@
                 font-family: var(--tl-font);
                 padding: 4px 0;
                 touch-action: manipulation;
+                transition: transform 0.12s var(--tl-ease), background-color 0.14s ease;
             }
-            .tl-month-cell b { font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
-            .tl-month-cell.is-out { opacity: 0.32; }
-            .tl-month-cell.is-today:not(.is-selected) { border-color: var(--tl-accent); }
+            .tl-month-cell:active { transform: scale(0.95); }
+            .tl-month-cell b { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+            .tl-month-cell.is-out { opacity: 0.3; background: transparent; }
+            .tl-month-cell.is-today:not(.is-selected) { border-color: var(--tl-accent); background: var(--tl-accent-soft); }
             .tl-month-cell.is-today:not(.is-selected) b { color: var(--tl-accent); }
             .tl-month-cell.is-selected { background: var(--tl-accent-solid); color: var(--tl-on-accent); }
             .tl-month-dots { display: flex; align-items: center; gap: 3px; height: 5px; }
@@ -2341,26 +2371,27 @@
                 bottom: 0;
                 left: 0;
                 right: 0;
-                padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px));
-                background: linear-gradient(180deg, transparent, var(--tl-bg) 42%);
+                padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+                background: linear-gradient(180deg, transparent, var(--tl-bg) 44%);
                 pointer-events: none;
             }
             .tl-cta button {
                 pointer-events: auto;
                 width: 100%;
-                height: 52px;
+                height: 48px;
                 border: none;
-                border-radius: 16px;
+                border-radius: 15px;
                 background: var(--tl-accent-solid);
                 color: var(--tl-on-accent);
                 font-family: var(--tl-font);
-                font-size: 15px;
+                font-size: 14.5px;
                 font-weight: 800;
                 cursor: pointer;
-                box-shadow: 0 10px 24px rgba(0, 0, 0, 0.3);
+                box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
                 touch-action: manipulation;
+                transition: transform 0.14s var(--tl-ease);
             }
-            .tl-cta button:active { transform: scale(0.985); }
+            .tl-cta button:active { transform: scale(0.98); }
 
             /* ---------- باتم‌شیت‌ها و کشو ---------- */
             .tl-sheetwrap {
@@ -2375,14 +2406,14 @@
             .tl-backdrop {
                 position: absolute;
                 inset: 0;
-                background: rgba(0, 0, 0, 0.45);
+                background: rgba(0, 0, 0, 0.48);
                 pointer-events: auto;
             }
             .tl-sheet {
                 position: relative;
                 width: 100%;
-                max-width: 640px;
-                max-height: 89%;
+                max-width: 620px;
+                max-height: 90%;
                 display: flex;
                 flex-direction: column;
                 background: var(--tl-card);
@@ -2390,17 +2421,25 @@
                 border-radius: 22px 22px 0 0;
                 padding-bottom: env(safe-area-inset-bottom, 0px);
                 overflow: hidden;
-                box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.3);
+                box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.3);
+            }
+            .tl-sheet-handle {
+                width: 38px;
+                height: 4px;
+                border-radius: 99px;
+                background: var(--tl-border);
+                margin: 8px auto 0;
+                flex: none;
             }
             .tl-sheet-head {
                 flex: none;
                 display: flex;
                 align-items: center;
                 gap: 10px;
-                padding: 12px 16px 10px;
+                padding: 10px 16px 10px;
                 border-bottom: 1px solid var(--tl-border);
             }
-            .tl-sheet-head h3 { margin: 0; flex: 1; font-size: 15px; font-weight: 800; text-align: right; }
+            .tl-sheet-head h3 { margin: 0; flex: 1; font-size: 14.5px; font-weight: 800; text-align: right; }
             .tl-sheet-body {
                 flex: 1;
                 overflow-y: auto;
@@ -2409,7 +2448,7 @@
                 padding: 12px 16px 16px;
                 display: flex;
                 flex-direction: column;
-                gap: 12px;
+                gap: 11px;
                 text-align: right;
             }
             .tl-sheet-foot {
@@ -2425,39 +2464,40 @@
             .tl-tool {
                 display: flex;
                 align-items: center;
-                gap: 12px;
+                gap: 11px;
                 width: 100%;
-                min-height: 52px;
-                padding: 10px 12px;
+                min-height: 50px;
+                padding: 9px 11px;
                 border: none;
-                border-radius: 14px;
+                border-radius: 13px;
                 background: transparent;
                 color: var(--tl-text);
                 font-family: var(--tl-font);
                 cursor: pointer;
                 text-align: right;
                 touch-action: manipulation;
+                transition: background-color 0.14s ease;
             }
-            .tl-tool:active { background: var(--tl-inset); }
+            .tl-tool:hover, .tl-tool:active { background: var(--tl-inset); }
             .tl-tool .tl-ico {
                 flex: none;
-                width: 40px;
-                height: 40px;
-                border-radius: 12px;
+                width: 38px;
+                height: 38px;
+                border-radius: 11px;
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                font-size: 18px;
+                font-size: 17px;
                 background: var(--tl-inset);
                 border: 1px solid var(--tl-border);
             }
             .tl-tool .tl-txt { flex: 1; min-width: 0; }
-            .tl-tool .tl-txt b { display: block; font-size: 13.5px; font-weight: 800; }
+            .tl-tool .tl-txt b { display: block; font-size: 13px; font-weight: 800; }
             .tl-tool .tl-txt span { display: block; font-size: 11px; color: var(--tl-muted); margin-top: 1px; }
-            .tl-tool .tl-arrow { flex: none; color: var(--tl-muted); font-size: 15px; }
+            .tl-tool .tl-arrow { flex: none; color: var(--tl-muted); font-size: 16px; }
 
             /* ---------- فرم‌ها ---------- */
-            .tl-field { display: flex; flex-direction: column; gap: 6px; }
+            .tl-field { display: flex; flex-direction: column; gap: 5px; }
             .tl-field > label { font-size: 11.5px; font-weight: 800; color: var(--tl-muted); }
             .tl-input, .tl-textarea, .tl-select {
                 width: 100%;
@@ -2478,7 +2518,7 @@
                 .tl-input, .tl-textarea, .tl-select { font-size: 16px; }
             }
             .tl-input:focus, .tl-textarea:focus, .tl-select:focus { border-color: var(--tl-accent); }
-            .tl-textarea { resize: vertical; min-height: 84px; line-height: 1.85; }
+            .tl-textarea { resize: vertical; min-height: 84px; line-height: 1.8; }
             .tl-select { appearance: none; }
             .tl-numinput {
                 width: 96px;
@@ -2489,7 +2529,7 @@
                 border-radius: 12px;
                 padding: 8px 10px;
                 font-family: var(--tl-font);
-                font-size: 15px;
+                font-size: 14.5px;
                 font-weight: 800;
                 outline: none;
                 text-align: center;
@@ -2502,9 +2542,9 @@
                 align-items: center;
                 justify-content: center;
                 gap: 5px;
-                min-height: 38px;
-                padding: 0 12px;
-                border-radius: 12px;
+                min-height: 36px;
+                padding: 0 11px;
+                border-radius: 11px;
                 border: 1px solid var(--tl-border);
                 background: var(--tl-inset);
                 color: var(--tl-text);
@@ -2515,25 +2555,24 @@
                 touch-action: manipulation;
                 font-variant-numeric: tabular-nums;
             }
-            .tl-chipbtn.ltr { direction: ltr; unicode-bidi: isolate; }
             .tl-chipbtn.is-on { background: var(--tl-accent-soft); border-color: var(--tl-accent); color: var(--tl-accent); }
             .tl-swatch {
-                width: 34px;
-                height: 34px;
-                border-radius: 12px;
+                width: 32px;
+                height: 32px;
+                border-radius: 11px;
                 border: 2px solid transparent;
                 cursor: pointer;
                 padding: 0;
                 flex: none;
             }
             .tl-swatch.is-on { border-color: var(--tl-text); box-shadow: 0 0 0 2px var(--tl-card) inset; }
-            .tl-colorwrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+            .tl-colorwrap { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
             .tl-colorinput {
-                width: 34px;
-                height: 34px;
+                width: 32px;
+                height: 32px;
                 padding: 0;
                 border: 1px dashed var(--tl-border);
-                border-radius: 12px;
+                border-radius: 11px;
                 background: transparent;
                 cursor: pointer;
             }
@@ -2541,8 +2580,8 @@
                 display: flex;
                 align-items: center;
                 gap: 10px;
-                min-height: 44px;
-                padding: 9px 12px;
+                min-height: 42px;
+                padding: 8px 12px;
                 border: 1px solid var(--tl-border);
                 background: var(--tl-inset);
                 border-radius: 12px;
@@ -2553,41 +2592,31 @@
             .tl-checkrow input { width: 18px; height: 18px; accent-color: var(--tl-accent-solid); flex: none; }
             .tl-checkrow-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
-            .tl-notify-row {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 10px;
-                padding: 10px 12px;
-                border-radius: 12px;
-                border: 1px solid var(--tl-border);
-                background: var(--tl-inset);
-                font-size: 12px;
-            }
-            .tl-notify-row b { display: block; font-weight: 800; color: var(--tl-text); }
-            .tl-notify-row span { display: block; font-size: 11px; color: var(--tl-muted); margin-top: 2px; }
-
             .tl-banner {
                 display: flex;
                 align-items: center;
+                justify-content: space-between;
                 gap: 8px;
+                flex-wrap: wrap;
                 padding: 9px 12px;
                 border-radius: 12px;
-                font-size: 11.5px;
+                font-size: 11.8px;
                 font-weight: 700;
-                line-height: 1.65;
+                line-height: 1.6;
             }
-            .tl-banner.warn { background: var(--t-warning-soft, rgba(229, 197, 140, 0.14)); color: var(--tl-warning); }
-            .tl-banner.danger { background: var(--t-danger-soft, rgba(255, 180, 170, 0.14)); color: var(--tl-danger); }
+            .tl-banner.warn { background: rgba(245, 158, 11, 0.14); color: var(--tl-warning); }
+            body.tilo-theme-day .tl-banner.warn { color: #92400e; }
+            .tl-banner.danger { background: rgba(239, 68, 68, 0.14); color: var(--tl-danger); }
+            body.tilo-theme-day .tl-banner.danger { color: #b91c1c; }
             .tl-banner.info { background: var(--tl-accent-soft); color: var(--tl-accent); }
-            .tl-muted-note { font-size: 11.2px; color: var(--tl-muted); line-height: 1.85; font-weight: 600; }
+            .tl-muted-note { font-size: 11.5px; color: var(--tl-muted); line-height: 1.8; font-weight: 600; }
 
             .tl-btn {
                 flex: 1;
-                min-height: 46px;
+                min-height: 45px;
                 padding: 0 14px;
                 border: none;
-                border-radius: 14px;
+                border-radius: 13px;
                 background: var(--tl-accent-solid);
                 color: var(--tl-on-accent);
                 font-family: var(--tl-font);
@@ -2595,22 +2624,18 @@
                 font-weight: 800;
                 cursor: pointer;
                 touch-action: manipulation;
-                font-variant-numeric: tabular-nums;
+                transition: transform 0.12s var(--tl-ease);
             }
-            .tl-btn:active { transform: scale(0.985); }
+            .tl-btn:active { transform: scale(0.98); }
             .tl-btn.ghost { flex: none; background: transparent; color: var(--tl-text); border: 1px solid var(--tl-border); }
-            .tl-btn.danger-ghost {
-                flex: none;
-                background: transparent;
-                color: var(--tl-danger);
-                border: 1px solid var(--tl-danger);
-            }
+            .tl-btn.danger-ghost { flex: none; background: transparent; color: var(--tl-danger); border: 1px solid var(--tl-danger); }
+            body.tilo-theme-day .tl-btn.danger-ghost { color: #c53030; border-color: #c53030; }
 
             /* ---------- چرخ ساعت لمسی ---------- */
             .tl-time-panel {
                 background: var(--tl-inset);
                 border: 1px solid var(--tl-border);
-                border-radius: 16px;
+                border-radius: 15px;
                 padding: 10px 10px 12px;
             }
             .tl-time-summary {
@@ -2621,35 +2646,24 @@
                 margin-bottom: 8px;
             }
             .tl-time-summary .tl-time-range {
-                font-size: 20px;
+                font-size: 19px;
                 font-weight: 900;
                 font-variant-numeric: tabular-nums;
                 direction: ltr;
                 unicode-bidi: isolate;
                 color: var(--tl-text);
-                letter-spacing: 0.5px;
+                letter-spacing: 0.4px;
             }
-            .tl-time-summary .tl-time-dur {
-                font-size: 11.5px;
-                font-weight: 700;
-                color: var(--tl-accent);
-                font-variant-numeric: tabular-nums;
-            }
+            .tl-time-summary .tl-time-dur { font-size: 11.5px; font-weight: 700; color: var(--tl-accent); }
             .tl-wheel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
             .tl-wheel-card {
                 background: var(--tl-card);
                 border: 1px solid var(--tl-border);
-                border-radius: 14px;
+                border-radius: 13px;
                 padding: 6px 6px 8px;
                 min-width: 0;
             }
-            .tl-wheel-title {
-                font-size: 11px;
-                font-weight: 800;
-                color: var(--tl-muted);
-                text-align: center;
-                margin-bottom: 4px;
-            }
+            .tl-wheel-title { font-size: 11px; font-weight: 800; color: var(--tl-muted); text-align: center; margin-bottom: 4px; }
             .tl-wheel-pair {
                 position: relative;
                 display: grid;
@@ -2709,25 +2723,20 @@
                 user-select: none;
                 font-variant-numeric: tabular-nums;
             }
-            .tl-wheel-item.active {
-                color: var(--tl-accent);
-                opacity: 1;
-                font-size: 15.5px;
-                font-weight: 900;
-            }
-            .tl-dur-chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
-            .tl-dur-chips .tl-chipbtn { min-height: 32px; padding: 0 10px; font-size: 11px; direction: ltr; }
+            .tl-wheel-item.active { color: var(--tl-accent); opacity: 1; font-size: 15.5px; font-weight: 900; }
+            .tl-dur-chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 9px; }
+            .tl-dur-chips .tl-chipbtn { min-height: 30px; padding: 0 10px; font-size: 11px; }
 
             /* ---------- پیش‌نمایش پیست، انرژی، سطل، اشتراک ---------- */
             .tl-preview-item {
                 display: flex;
                 align-items: flex-start;
                 gap: 9px;
-                padding: 9px 10px;
-                border-radius: 12px;
+                padding: 8px 10px;
+                border-radius: 11px;
                 border: 1px solid var(--tl-border);
                 font-size: 12px;
-                line-height: 1.7;
+                line-height: 1.65;
             }
             .tl-preview-item input { margin-top: 4px; flex: none; accent-color: var(--tl-accent-solid); }
             .tl-preview-item.is-unchecked { opacity: 0.45; }
@@ -2736,7 +2745,7 @@
 
             .tl-energybar {
                 display: flex;
-                height: 12px;
+                height: 11px;
                 border-radius: 99px;
                 overflow: hidden;
                 background: var(--tl-inset);
@@ -2744,7 +2753,7 @@
             }
             .tl-energybar div { height: 100%; }
             .tl-energy-row { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; font-weight: 700; color: var(--tl-muted); }
-            .tl-energy-row .tl-er-head { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+            .tl-energy-row .tl-er-head { display: flex; justify-content: space-between; }
             .tl-energy-row .tl-er-head strong { color: var(--tl-text); }
             .tl-energy-track { height: 5px; border-radius: 99px; background: var(--tl-inset); overflow: hidden; }
             .tl-energy-track div { height: 100%; border-radius: 99px; }
@@ -2753,70 +2762,77 @@
                 display: flex;
                 align-items: center;
                 gap: 8px;
-                min-height: 44px;
                 padding: 8px 10px;
                 border: 1px solid var(--tl-border);
-                border-radius: 12px;
+                border-radius: 11px;
                 background: var(--tl-inset);
                 font-size: 12px;
                 font-weight: 700;
             }
-            .tl-tr-item input { accent-color: var(--tl-accent-solid); width: 18px; height: 18px; flex: none; }
+            .tl-tr-item input { accent-color: var(--tl-accent-solid); width: 17px; height: 17px; flex: none; }
             .tl-tr-item span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-            .tl-tr-item em { font-style: normal; color: var(--tl-muted); font-size: 10.5px; font-variant-numeric: tabular-nums; direction: ltr; }
+            .tl-tr-item em { font-style: normal; color: var(--tl-muted); font-size: 10.5px; direction: ltr; unicode-bidi: isolate; }
 
-            .tl-share-controls {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 8px;
-                flex-wrap: wrap;
-            }
-            .tl-share-img {
-                width: 100%;
-                border-radius: 14px;
+            .tl-share-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+            .tl-share-preview-box {
+                background: var(--tl-inset);
                 border: 1px solid var(--tl-border);
-                display: block;
+                border-radius: 13px;
+                padding: 8px;
+                max-height: 44dvh;
+                overflow-y: auto;
             }
+            .tl-share-img { width: 100%; border-radius: 10px; display: block; }
 
             /* ---------- توست ---------- */
             html body > #tltb-toast {
                 position: fixed !important;
                 bottom: calc(24px + env(safe-area-inset-bottom, 0px));
                 left: 50%;
-                transform: translateX(-50%) translateY(12px);
+                transform: translateX(-50%) translateY(10px);
                 z-index: 2147483600 !important;
                 display: block !important;
                 max-width: min(88vw, 420px);
-                padding: 10px 18px;
+                padding: 9px 16px;
                 border-radius: 12px;
-                background: var(--t-card, #1b2520);
-                color: var(--t-text, #e9efeb);
-                border: 1px solid var(--t-border, #304137);
+                background: var(--t-card, #18231e);
+                color: var(--t-text, #eef5f0);
+                border: 1px solid var(--t-border, rgba(161, 207, 182, 0.25));
                 font-family: Vazirmatn, Tahoma, sans-serif;
-                font-size: 12.5px;
+                font-size: 12px;
                 font-weight: 700;
                 text-align: center;
                 opacity: 0;
-                pointer-events: none;
-                transition: opacity 0.2s ease, transform 0.2s ease;
+                pointer-events: none !important;
+                transition: opacity 0.18s ease, transform 0.2s var(--tl-ease);
                 box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
             }
             html body > #tltb-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-            /* ---------- انیمیشن‌ها (با احترام به reduced-motion) ---------- */
+            /* ---------- انیمیشن‌های فقط-GPU (سبک، نرم و بدون لگ) ---------- */
             @media (prefers-reduced-motion: no-preference) {
-                .tl-sheet { animation: tl-sheet-up 0.2s cubic-bezier(0.2, 0, 0, 1); }
+                .tl-panel.is-entering { animation: tl-panel-in 0.22s var(--tl-ease); }
+                @keyframes tl-panel-in {
+                    from { opacity: 0; transform: translateY(14px); }
+                    to { opacity: 1; transform: translateY(0); }
+                }
+                .tl-body.is-swap { animation: tl-body-fade 0.16s var(--tl-ease); }
+                @keyframes tl-body-fade {
+                    from { opacity: 0.45; transform: translateY(5px); }
+                    to { opacity: 1; transform: translateY(0); }
+                }
+                .tl-sheet { animation: tl-sheet-up 0.2s var(--tl-ease); }
                 @keyframes tl-sheet-up {
-                    from { transform: translateY(20px); opacity: 0.45; }
+                    from { transform: translateY(22px); opacity: 0.5; }
                     to { transform: translateY(0); opacity: 1; }
                 }
-                .tl-backdrop { animation: tl-fade 0.18s ease; }
+                .tl-backdrop { animation: tl-fade 0.16s ease; }
                 @keyframes tl-fade { from { opacity: 0; } to { opacity: 1; } }
-                .tl-card, .tl-seg, .tl-week-day, .tl-month-cell { transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.12s ease; }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                #tltb-root *, html body > #tltb-toast { animation: none !important; transition-duration: 0.01ms !important; }
             }
 
-            /* ---------- اسکرول‌بار خلوت ---------- */
             .tl-body::-webkit-scrollbar, .tl-sheet-body::-webkit-scrollbar { width: 4px; }
             .tl-body::-webkit-scrollbar-thumb, .tl-sheet-body::-webkit-scrollbar-thumb {
                 background: var(--tl-border);
@@ -2825,41 +2841,43 @@
 
             /* ---------- دسکتاپ / ویندوز (≥768px) ---------- */
             @media (min-width: 768px) {
-                #tltb-root { --tl-glass-blur: 14px; }
-                .tl-scrim { backdrop-filter: blur(3px); }
+                #tltb-root { --tl-glass-blur: 10px; }
                 .tl-panel {
-                    inset: 20px auto 20px 50%;
+                    inset: 18px auto 18px 50%;
                     transform: translateX(-50%);
                     width: min(780px, calc(100vw - 48px));
                     border-radius: 24px;
                     border: 1px solid var(--tl-border);
-                    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+                    box-shadow: 0 28px 72px rgba(0, 0, 0, 0.44);
                 }
-                .tl-head { padding: 20px 24px 10px; }
-                .tl-head-title b { font-size: 22px; }
-                .tl-head-title span { font-size: 12.5px; }
-                .tl-viewbar { margin: 0 22px 12px; }
-                .tl-week { padding: 0 22px 12px; gap: 8px; }
-                .tl-week-day { height: 58px; }
-                .tl-summary { margin: 0 22px 12px; padding: 13px 16px; }
-                .tl-body { padding: 2px 22px 124px; }
-                .tl-card-row { padding: 14px 16px 14px 12px; }
-                .tl-title { font-size: 16px; }
-                .tl-hr-day { grid-template-columns: 60px minmax(0, 1fr); }
+                @keyframes tl-panel-in {
+                    from { opacity: 0; transform: translateX(-50%) scale(0.98); }
+                    to { opacity: 1; transform: translateX(-50%) scale(1); }
+                }
+                .tl-head { padding: 18px 22px 10px; }
+                .tl-head-title b { font-size: 21px; }
+                .tl-viewbar { margin: 0 20px 10px; }
+                .tl-week-wrap { padding: 0 14px 10px; }
+                .tl-week-day { min-height: 54px; }
+                .tl-summary { margin: 0 20px 10px; padding: 10px 14px; }
+                .tl-body { padding: 2px 20px 112px; }
+                .tl-card-top { padding: 9px 13px 9px 11px; }
+                .tl-title { font-size: 14.5px; }
+                .tl-hr-day { grid-template-columns: 58px minmax(0, 1fr); }
                 .tl-hr-label { right: 10px; }
-                .tl-hr-now-pill { left: -52px; }
-                .tl-month-nav, .tl-month-dow, .tl-month-grid { padding-left: 22px; padding-right: 22px; }
-                .tl-month-cell { min-height: 66px; }
-                .tl-month-cell b { font-size: 14.5px; }
-                .tl-cta { padding: 16px 22px 20px; }
-                .tl-sheet { border-radius: 22px; margin-bottom: 22px; max-height: 85%; }
+                .tl-hr-now-pill { left: -50px; }
+                .tl-month-nav, .tl-month-dow { padding-left: 20px; padding-right: 20px; }
+                .tl-month-cell { min-height: 62px; }
+                .tl-month-cell b { font-size: 14px; }
+                .tl-cta { padding: 14px 20px 18px; }
+                .tl-sheet { border-radius: 22px; margin-bottom: 18px; max-height: 85%; }
                 .tl-sheetwrap { padding: 16px; }
             }
         `;
         document.head.appendChild(style);
     }
 
-    /* ==================== DOM پایه ==================== */
+    /* ==================== DOM پایه و Shell پایدار (ضد لگ) ==================== */
 
     function getRootEl() {
         let el = document.getElementById('tltb-root');
@@ -2882,16 +2900,37 @@
         return el;
     }
 
+    function ensureShell(root) {
+        if (ui.shellMounted && root.querySelector('#tl-body')) return false;
+        root.innerHTML = `
+            <div class="tl-scrim" data-act="close"></div>
+            <div class="tl-panel is-entering" id="tl-panel">
+                <div id="tl-head-slot"></div>
+                <div id="tl-viewbar-slot"></div>
+                <div id="tl-top-slot"></div>
+                <div id="tl-summary-slot"></div>
+                <div class="tl-body" id="tl-body"></div>
+                <div class="tl-cta">
+                    <button type="button" data-act="add">+ افزودن بلاک</button>
+                </div>
+            </div>
+            <div id="tl-drawer-slot"></div>
+            <div id="tl-sheet-slot"></div>
+        `;
+        ui.shellMounted = true;
+        const panel = root.querySelector('#tl-panel');
+        if (panel) setTimeout(() => panel.classList.remove('is-entering'), 260);
+        return true;
+    }
+
     /* ==================== سازنده‌های HTML بخش اصلی ==================== */
 
     function renderHeaderHtml() {
         const info = getPersianDateInfo(ui.selectedDate);
         const isToday = ui.selectedDate === getTehranTodayISO();
-        const todayBtn = isToday
-            ? ''
-            : `<button type="button" class="tl-today-btn" data-act="go-today">امروز</button>`;
+        const todayBtn = isToday ? '' : `<button type="button" class="tl-today-btn" data-act="go-today">امروز</button>`;
         const notifyBtn = hasNotifyBridge()
-            ? `<button type="button" class="tl-iconbtn" data-act="open-notify" aria-label="یادآور و نوتیف" title="تنظیم نوتیف و یادآور">🔔</button>`
+            ? `<button type="button" class="tl-iconbtn" data-act="open-notify" aria-label="یادآور و نوتیف" title="یادآور و نوتیف">🔔</button>`
             : '';
         return `
             <header class="tl-head">
@@ -2903,7 +2942,7 @@
                     ${todayBtn}
                     ${notifyBtn}
                     <button type="button" class="tl-iconbtn" data-act="open-drawer" aria-label="ابزارها" title="ابزارها">⋯</button>
-                    <button type="button" class="tl-iconbtn is-ghost" data-act="close" aria-label="بستن">✕</button>
+                    <button type="button" class="tl-iconbtn is-ghost" data-act="close" aria-label="بستن" title="بستن">✕</button>
                 </div>
             </header>
         `;
@@ -2926,7 +2965,7 @@
         const todayISO = getTehranTodayISO();
         const cells = WEEKDAY_KEYS.map((key, idx) => {
             const iso = addDaysISO(ui.weekStartISO, idx);
-            const hasPlan = getBlocksForDate(iso).length > 0;
+            const hasPlan = ui.store.blocks.some(b => b.date === iso);
             const classes = ['tl-week-day'];
             if (iso === ui.selectedDate) classes.push('is-selected');
             if (iso === todayISO) classes.push('is-today');
@@ -2939,24 +2978,27 @@
                 </button>
             `;
         }).join('');
-        return `<nav class="tl-week">${cells}</nav>`;
+        return `
+            <div class="tl-week-wrap">
+                <button type="button" class="tl-week-navbtn" data-act="week-prev" aria-label="هفته قبل" title="هفته قبل">›</button>
+                <nav class="tl-week">${cells}</nav>
+                <button type="button" class="tl-week-navbtn" data-act="week-next" aria-label="هفته بعد" title="هفته بعد">‹</button>
+            </div>
+        `;
     }
 
-    function renderSummaryHtml() {
-        const dayBlocks = getBlocksForDate(ui.selectedDate);
+    function renderSummaryHtml(dayBlocks) {
         const total = dayBlocks.length;
         if (!total) return '';
         const done = dayBlocks.filter(b => b.done).length;
-        const totalMins = dayBlocks.reduce((acc, b) => {
-            return acc + (b.start !== null && b.end !== null && b.end > b.start ? b.end - b.start : 0);
-        }, 0);
+        const totalMins = dayBlocks.reduce((acc, b) => acc + (b.start !== null && b.end !== null && b.end > b.start ? b.end - b.start : 0), 0);
         const pct = Math.round((done / total) * 100);
         const allDone = done === total;
         return `
             <div class="tl-summary">
                 <div class="tl-summary-row">
                     <span><b>${done}</b> از <b>${total}</b> انجام شد</span>
-                    <span class="tl-summary-dur">· مجموع ${fmtDurShort(totalMins)}</span>
+                    <span class="tl-summary-dur">· ${fmtDurShort(totalMins)}</span>
                     <button type="button" class="tl-allbtn ${allDone ? 'is-done' : ''}" data-act="toggle-all">
                         ${allDone ? 'برداشتن همه' : 'همه انجام شد'}
                     </button>
@@ -2966,65 +3008,58 @@
         `;
     }
 
-    function renderBlockCardHtml(b, idx, totalCount) {
+    function renderBlockCardHtml(b, index, totalCount) {
         const cat = CATEGORIES[b.category] || CATEGORIES.deep;
         const timed = b.start !== null && b.end !== null;
         const dur = timed ? b.end - b.start : 0;
         const timeText = timed ? `${minutesToHHMM(b.start)} – ${minutesToHHMM(b.end)}` : 'بدون ساعت';
         const fg = getContrastText(b.color);
         const isDay = isLightTheme();
-        const toneInk = mixWithDarkOrLight(b.color, isDay);
-        const toneBg = hexToRgba(b.color, isDay ? 0.14 : 0.2);
-        const toneBgSoft = hexToRgba(b.color, isDay ? 0.1 : 0.15);
-        const toneBd = hexToRgba(b.color, isDay ? 0.36 : 0.42);
-        const toneFallback = isDay ? '#f8faf8' : '#1b2621';
+        const toneText = mixWithDarkOrLight(b.color, isDay);
+        const toneFallback = hexToRgba(b.color, isDay ? 0.14 : 0.22);
+        const toneBorder = hexToRgba(b.color, isDay ? 0.34 : 0.42);
         const menuOpen = ui.openCardMenuId === b.id;
         const noteExpanded = Boolean(ui.expandedNotes[b.id]);
-
-        const canMoveUp = typeof idx === 'number' && idx > 0;
-        const canMoveDown = typeof idx === 'number' && typeof totalCount === 'number' && idx < totalCount - 1;
-
-        const actionsBar = menuOpen ? `
-            <div class="tl-card-actions">
-                <div class="tl-act-grp">
-                    <button type="button" class="tl-act-btn accent" data-act="edit" data-id="${b.id}">✎ ویرایش</button>
-                    <button type="button" class="tl-act-btn" data-act="move-block" data-id="${b.id}" data-dir="-1" ${canMoveUp ? '' : 'disabled'} aria-label="بالا">↑</button>
-                    <button type="button" class="tl-act-btn" data-act="move-block" data-id="${b.id}" data-dir="1" ${canMoveDown ? '' : 'disabled'} aria-label="پایین">↓</button>
-                    ${timed ? `<button type="button" class="tl-act-btn ltr" data-act="nudge-block" data-id="${b.id}" data-delta="-15">-15m</button>` : ''}
-                    ${timed ? `<button type="button" class="tl-act-btn ltr" data-act="nudge-block" data-id="${b.id}" data-delta="15">+15m</button>` : ''}
-                </div>
-                <div class="tl-act-grp">
-                    ${b.note ? `<button type="button" class="tl-act-btn" data-act="toggle-note" data-id="${b.id}">${noteExpanded ? 'بستن متن' : '📝 متن'}</button>` : ''}
-                    <button type="button" class="tl-act-btn" data-act="send-single-timer" data-id="${b.id}">⏱ تایمر</button>
-                    <button type="button" class="tl-act-btn danger" data-act="delete-card" data-id="${b.id}" aria-label="حذف">🗑</button>
-                </div>
-            </div>
-        ` : '';
+        const isFirst = index === 0;
+        const isLast = typeof totalCount === 'number' ? index >= totalCount - 1 : true;
 
         return `
             <article class="tl-card ${b.done ? 'is-done' : ''}" data-tone
-                style="--tone:${b.color}; --tone-fg:${fg}; --tone-ink:${toneInk}; --tone-bg:${toneBg}; --tone-bg-soft:${toneBgSoft}; --tone-bd:${toneBd}; --tone-fallback:${toneFallback};"
-                data-id="${b.id}">
-                <div class="tl-card-row">
+                     style="--tone:${b.color}; --tone-fg:${fg}; --tone-text:${toneText}; --tone-fallback:${toneFallback}; --tone-border:${toneBorder};"
+                     data-id="${b.id}">
+                <div class="tl-card-top">
                     <button type="button" class="tl-check" data-act="toggle-done" data-id="${b.id}" aria-label="انجام شد">✓</button>
                     <div class="tl-card-main" data-act="edit" data-id="${b.id}" role="button">
-                        <div class="tl-time">
+                        <div class="tl-meta-line">
                             <span class="tl-time-range">${timeText}</span>
                             ${timed ? `<span class="tl-dur">${fmtDurShort(dur)}</span>` : ''}
+                            <span class="tl-chip">${cat.icon} ${cat.short}</span>
+                            ${b.domino ? '<span class="tl-chip domino">⭐ سنگ بزرگ</span>' : ''}
                         </div>
                         <div class="tl-title">${escapeHtml(b.title)}</div>
                         ${b.note ? `<div class="tl-note ${noteExpanded ? 'is-expanded' : ''}">${escapeHtml(b.note)}</div>` : ''}
-                        <div class="tl-meta">
-                            <span class="tl-chip tone">${cat.icon} ${cat.short}</span>
-                            ${b.domino ? '<span class="tl-chip domino">⭐ سنگ بزرگ</span>' : ''}
-                        </div>
                     </div>
                     <div class="tl-card-side">
-                        <button type="button" class="tl-mini-btn ${menuOpen ? 'is-on' : ''}" data-act="toggle-card-menu" data-id="${b.id}" aria-label="اکشن‌های کارت" title="جابه‌جایی و ابزارهای کارت">⋯</button>
                         <button type="button" class="tl-mini-btn ${b.domino ? 'is-star' : ''}" data-act="toggle-domino" data-id="${b.id}" aria-label="سنگ بزرگ" title="سنگ بزرگ روز">${b.domino ? '⭐' : '☆'}</button>
+                        <button type="button" class="tl-mini-btn ${menuOpen ? 'is-on' : ''}" data-act="card-menu" data-id="${b.id}" aria-label="اکشن‌های کارت" title="جابه‌جایی و ابزارها">⋯</button>
                     </div>
                 </div>
-                ${actionsBar}
+                ${menuOpen ? `
+                    <div class="tl-card-actions">
+                        <div class="tl-act-grp">
+                            <button type="button" class="tl-mini-btn" data-act="move-block" data-id="${b.id}" data-dir="-1" ${isFirst ? 'disabled' : ''} aria-label="انتقال به بالا" title="جابه‌جایی به بالا">↑</button>
+                            <button type="button" class="tl-mini-btn" data-act="move-block" data-id="${b.id}" data-dir="1" ${isLast ? 'disabled' : ''} aria-label="انتقال به پایین" title="جابه‌جایی به پایین">↓</button>
+                            ${timed ? `<button type="button" class="tl-mini-btn tl-ltr" data-act="nudge-block" data-id="${b.id}" data-delta="-15" title="15 دقیقه جلو">-15</button>` : ''}
+                            ${timed ? `<button type="button" class="tl-mini-btn tl-ltr" data-act="nudge-block" data-id="${b.id}" data-delta="15" title="15 دقیقه عقب">+15</button>` : ''}
+                        </div>
+                        <div class="tl-act-grp">
+                            ${b.note ? `<button type="button" class="tl-mini-btn" data-act="toggle-note" data-id="${b.id}">${noteExpanded ? 'بستن متن' : '📝 متن'}</button>` : ''}
+                            <button type="button" class="tl-mini-btn" data-act="send-single-timer" data-id="${b.id}" title="ارسال به تایمر مطالعه">⏱ تایمر</button>
+                            <button type="button" class="tl-mini-btn is-on" data-act="edit" data-id="${b.id}">✎ ویرایش</button>
+                            <button type="button" class="tl-mini-btn is-danger" data-act="quick-delete" data-id="${b.id}" aria-label="حذف" title="حذف">🗑</button>
+                        </div>
+                    </div>
+                ` : ''}
             </article>
         `;
     }
@@ -3075,21 +3110,26 @@
             }
         }
 
-        const layout = computeOverlapLayout(timed);
+        const layout = computeOverlapLayout(timed, pxPerMin);
         const eventsHtml = layout.map(item => {
             const b = item.b;
-            const top = Math.round((b.start - rangeStart) * pxPerMin) + 1;
-            const height = Math.max(28, Math.round((b.end - b.start) * pxPerMin) - 3);
-            const widthPct = 100 / item.cols;
-            const rightPct = item.col * widthPct;
+            const top = Math.round((item.start - rangeStart) * pxPerMin) + 1;
+            const rawHeight = Math.round((b.end - item.start) * pxPerMin) - 3;
+            const height = Math.max(MIN_EVENT_HEIGHT_PX, rawHeight);
+            const colWidthPct = 100 / item.cols;
+            const widthPct = colWidthPct * item.span;
+            const rightPct = item.col * colWidthPct;
             const color = normalizeHex6(b.color);
+            const barColor = darkenHex(color, 0.68);
             const fg = getContrastText(color);
             const showTime = height >= 44;
-            const showNudges = height >= 52 && item.cols <= 2;
+            const showNudge = height >= 50 && item.cols <= 2;
+
             return `
                 <div class="tl-hr-event ${b.done ? 'is-done' : ''} ${b.domino ? 'is-domino' : ''}"
                      data-act="edit" data-id="${b.id}" role="button"
-                     style="top:${top}px; height:${height}px; right:calc(${rightPct}% + 2px); width:calc(${widthPct}% - 4px); background:${color}; color:${fg};">
+                     style="top:${top}px; height:${height}px; right:calc(${rightPct.toFixed(3)}% + 2px); width:calc(${widthPct.toFixed(3)}% - 4px); background:${color}; color:${fg}; --ev-bar:${barColor};">
+                    <span class="tl-hr-accent"></span>
                     <button type="button" class="tl-hr-check" data-act="toggle-done" data-id="${b.id}" aria-label="انجام شد">
                         <span class="tl-hr-checkbox ${b.done ? 'on' : ''}"><i>${b.done ? '✓' : ''}</i></span>
                     </button>
@@ -3097,10 +3137,10 @@
                         <span class="tl-hr-title">${b.domino ? '⭐ ' : ''}${escapeHtml(b.title)}</span>
                         ${showTime ? `<span class="tl-hr-time">${minutesToHHMM(b.start)} – ${minutesToHHMM(b.end)}</span>` : ''}
                     </div>
-                    ${showNudges ? `
-                        <div class="tl-hr-nudges">
-                            <button type="button" class="tl-hr-nbtn" data-act="nudge-block" data-id="${b.id}" data-delta="-15" aria-label="15 دقیقه جلو">-15</button>
-                            <button type="button" class="tl-hr-nbtn" data-act="nudge-block" data-id="${b.id}" data-delta="15" aria-label="15 دقیقه عقب">+15</button>
+                    ${showNudge ? `
+                        <div class="tl-hr-nudge">
+                            <button type="button" data-act="nudge-block" data-id="${b.id}" data-delta="-15" title="15 دقیقه جلو">-15</button>
+                            <button type="button" data-act="nudge-block" data-id="${b.id}" data-delta="15" title="15 دقیقه عقب">+15</button>
                         </div>
                     ` : ''}
                 </div>
@@ -3108,7 +3148,7 @@
         }).join('');
 
         const nowHtml = (isToday && nowMins >= rangeStart && nowMins <= rangeEnd)
-            ? `<div class="tl-hr-now" style="top:${Math.round((nowMins - rangeStart) * pxPerMin)}px"><span class="tl-hr-now-dot"></span><span class="tl-hr-now-pill">${minutesToHHMM(nowMins)}</span></div>`
+            ? `<div class="tl-hr-now" id="tl-hr-now" style="top:${Math.round((nowMins - rangeStart) * pxPerMin)}px"><span class="tl-hr-now-dot"></span><span class="tl-hr-now-pill">${minutesToHHMM(nowMins)}</span></div>`
             : '';
 
         const hintBar = `
@@ -3120,8 +3160,8 @@
 
         const untimedHtml = untimed.length ? `
             <div class="tl-untimed">
-                <div class="tl-untimed-label">بدون ساعت (${untimed.length})</div>
-                ${untimed.map((b, i) => renderBlockCardHtml(b, timed.length + i, dayBlocks.length)).join('')}
+                <div class="tl-untimed-label">بدون ساعت</div>
+                ${untimed.map((b, idx) => renderBlockCardHtml(b, idx, untimed.length)).join('')}
             </div>
         ` : '';
 
@@ -3153,7 +3193,7 @@
             const jp = getJalaliParts(cur);
             cells.push({
                 iso: cur,
-                dayNum: jp ? String(jp.day) : '',
+                dayNum: jp ? jp.day : '',
                 inMonth: Boolean(jp && jp.month === bounds.month && jp.year === bounds.year),
                 isToday: cur === todayISO,
                 isSelected: cur === ui.selectedDate,
@@ -3187,7 +3227,7 @@
             <div class="tl-summary">
                 <div class="tl-summary-row">
                     <span><b>${activeDays}</b> روز دارای برنامه</span>
-                    <span class="tl-summary-dur">· مجموع <b>${totalBlocks}</b> بلاک</span>
+                    <span class="tl-summary-dur">· ${totalBlocks} بلاک</span>
                 </div>
             </div>
         `;
@@ -3213,41 +3253,13 @@
         `;
     }
 
-    function renderPanelHtml() {
-        const isMonth = ui.viewMode === 'month';
-        let topArea, summary, body;
-        if (isMonth) {
-            const monthInfo = buildMonthInfo(ui.monthAnchor);
-            topArea = renderMonthNavHtml() + renderMonthDowHtml();
-            summary = renderMonthSummaryHtml(monthInfo);
-            body = renderMonthBodyHtml(monthInfo);
-        } else {
-            const dayBlocks = getBlocksForDate(ui.selectedDate);
-            topArea = renderWeekStripHtml();
-            summary = renderSummaryHtml();
-            body = ui.viewMode === 'hour' ? renderHourBodyHtml(dayBlocks) : renderListBodyHtml(dayBlocks);
-        }
-        return `
-            <div class="tl-scrim" data-act="close"></div>
-            <div class="tl-panel">
-                ${renderHeaderHtml()}
-                ${renderViewbarHtml()}
-                ${topArea}
-                ${summary}
-                <div class="tl-body" id="tl-body">${body}</div>
-                <div class="tl-cta">
-                    <button type="button" data-act="add">+ افزودن بلاک</button>
-                </div>
-            </div>
-        `;
-    }
-
     /* ==================== کشوی ابزارها (⋯) ==================== */
 
     function renderDrawerHtml() {
         if (!ui.drawerOpen) return '';
-        const notifyOk = hasNotifyBridge();
-        const rows = TOOLS.filter(t => !t.requiresNotify || notifyOk).map(t => `
+        const notifyReady = hasNotifyBridge();
+        const visibleTools = TOOLS.filter(t => !t.requiresNotify || notifyReady);
+        const rows = visibleTools.map(t => `
             <button type="button" class="tl-tool" data-act="tool" data-tool="${t.id}">
                 <span class="tl-ico">${t.icon}</span>
                 <span class="tl-txt"><b>${t.label}</b>${t.sub ? `<span>${t.sub}</span>` : ''}</span>
@@ -3258,9 +3270,10 @@
             <div class="tl-sheetwrap is-drawer">
                 <div class="tl-backdrop" data-act="close-drawer"></div>
                 <div class="tl-sheet">
+                    <div class="tl-sheet-handle"></div>
                     <div class="tl-sheet-head">
                         <h3>ابزارهای برنامه</h3>
-                        <button type="button" class="tl-iconbtn is-ghost" data-act="close-drawer">✕</button>
+                        <button type="button" class="tl-iconbtn is-ghost" data-act="close-drawer" aria-label="بستن">✕</button>
                     </div>
                     <div class="tl-sheet-body"><div class="tl-drawer-list">${rows}</div></div>
                 </div>
@@ -3308,12 +3321,13 @@
 
         return `
             <div class="tl-sheet">
+                <div class="tl-sheet-handle"></div>
                 <div class="tl-sheet-head">
                     <h3>پیست برنامه از متن</h3>
-                    <button type="button" class="tl-iconbtn is-ghost" data-act="close-sheet">✕</button>
+                    <button type="button" class="tl-iconbtn is-ghost" data-act="close-sheet" aria-label="بستن">✕</button>
                 </div>
                 <div class="tl-sheet-body">
-                    <textarea id="tl-paste-ta" class="tl-textarea" rows="5"
+                    <textarea id="tl-paste-ta" class="tl-textarea" rows="5" data-act="paste-raw"
                         placeholder="مثال:&#10;07:15 تا 08:45 | حسابان 2 | دسته: عمیق | سنگ بزرگ&#10;15:30 تا 16:55 | فیزیک 3 | تست فصل 2">${escapeHtml(p.raw)}</textarea>
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
                         <div class="tl-field"><label>روز هدف</label>
@@ -3338,9 +3352,10 @@
         const count = getBlocksForDate(ui.selectedDate).length;
         return `
             <div class="tl-sheet">
+                <div class="tl-sheet-handle"></div>
                 <div class="tl-sheet-head">
                     <h3>کپی روز به روز دیگر</h3>
-                    <button type="button" class="tl-iconbtn is-ghost" data-act="close-sheet">✕</button>
+                    <button type="button" class="tl-iconbtn is-ghost" data-act="close-sheet" aria-label="بستن">✕</button>
                 </div>
                 <div class="tl-sheet-body">
                     <div style="font-size:12px; color:var(--tl-muted); font-weight:600;">
@@ -3369,58 +3384,56 @@
         const dayBlocks = getBlocksForDate(ui.selectedDate);
         const timed = dayBlocks.filter(b => b.start !== null && b.end !== null && b.end > b.start);
         const eligible = timed.filter(b => ui.shift.includeDone || !b.done);
-        const delta = Number(ui.shift.delta) || 30;
-        const deltaLabel = delta > 0 ? `+${delta}m` : `${delta}m`;
+        const chips = SHIFT_CHIPS.map(m => {
+            const label = m > 0 ? `+${m}m` : `${m}m`;
+            return `<button type="button" class="tl-chipbtn tl-ltr ${Number(ui.shift.delta) === m ? 'is-on' : ''}" data-act="shift-chip" data-delta="${m}">${label}</button>`;
+        }).join('');
 
         let statusKind = 'info';
-        let statusMsg = `${eligible.length} بلاک زمان‌دار از ${timed.length} بلاک این روز جابه‌جا می‌شود.`;
-        if (!dayBlocks.length) {
+        let statusMsg = `${eligible.length} بلاک زمان‌دار جابه‌جا می‌شود (بدون محدودیت گذشته بودن ساعت).`;
+        if (!timed.length) {
             statusKind = 'warn';
-            statusMsg = 'هیچ بلاکی در این روز ثبت نشده است.';
-        } else if (!timed.length) {
-            statusKind = 'warn';
-            statusMsg = 'همه بلاک‌های این روز بدون ساعت هستند؛ جابه‌جایی فقط روی بلاک‌های زمان‌دار اعمال می‌شود.';
+            statusMsg = 'در این روز هیچ بلاک زمان‌داری ثبت نشده است.';
         } else if (!eligible.length) {
             statusKind = 'warn';
-            statusMsg = 'همه بلاک‌های زمان‌دار این روز انجام شده‌اند؛ برای جابه‌جایی آن‌ها تیک «شامل انجام‌شده‌ها» را بزنید.';
+            statusMsg = `همه ${timed.length} بلاک زمان‌دار این روز انجام شده‌اند؛ برای جابه‌جایی آن‌ها تیک «شامل انجام‌شده‌ها» را بزنید.`;
         }
 
-        const chips = SHIFT_CHIPS.map(m => {
-            const lbl = m > 0 ? `+${m}m` : `${m}m`;
-            return `<button type="button" class="tl-chipbtn ltr ${delta === m ? 'is-on' : ''}" data-act="shift-chip" data-delta="${m}">${lbl}</button>`;
-        }).join('');
+        const selDelta = Number(ui.shift.delta) || 30;
+        const applyLabel = selDelta > 0 ? `اعمال +${selDelta} دقیقه (عقب)` : `اعمال ${selDelta} دقیقه (جلو)`;
 
         return `
             <div class="tl-sheet">
+                <div class="tl-sheet-handle"></div>
                 <div class="tl-sheet-head">
-                    <h3>تأخیر / جلو انداختن</h3>
-                    <button type="button" class="tl-iconbtn is-ghost" data-act="close-sheet">✕</button>
+                    <h3>تأخیر / جلو انداختن برنامه</h3>
+                    <button type="button" class="tl-iconbtn is-ghost" data-act="close-sheet" aria-label="بستن">✕</button>
                 </div>
                 <div class="tl-sheet-body">
                     <div class="tl-field">
-                        <label>انتخاب سریع (دقیقه)</label>
+                        <label>جابه‌جایی سریع (دقیقه)</label>
                         <div class="tl-chiprow">${chips}</div>
                     </div>
 
                     <div class="tl-field">
-                        <label>مقدار دلخواه و اعمال فوری</label>
+                        <label>مقدار دلخواه (دقیقه)</label>
                         <div class="tl-chiprow">
                             <input id="tl-shift-custom" class="tl-numinput" type="number" min="1" max="720" step="5" value="${escapeHtml(ui.shift.customMins)}" data-act="shift-custom" />
-                            <button type="button" class="tl-chipbtn is-on" data-act="exec-shift-custom" data-sign="1">عقب (+)</button>
-                            <button type="button" class="tl-chipbtn" data-act="exec-shift-custom" data-sign="-1">جلو (−)</button>
+                            <button type="button" class="tl-chipbtn is-on" data-act="shift-custom-apply" data-sign="1">عقب (+)</button>
+                            <button type="button" class="tl-chipbtn" data-act="shift-custom-apply" data-sign="-1">جلو (−)</button>
                         </div>
                     </div>
 
                     <label class="tl-checkrow">
                         <input type="checkbox" data-act="shift-include-done" ${ui.shift.includeDone ? 'checked' : ''} />
-                        <span>شامل بلاک‌های انجام‌شده نیز بشود</span>
+                        <span>شامل بلاک‌های انجام‌شده هم باشد</span>
                     </label>
 
                     <div class="tl-banner ${statusKind}">${statusMsg}</div>
-                    <div class="tl-muted-note">همه بلاک‌های زمان‌دار واجد شرایط این روز (صرف‌نظر از ساعت فعلی) با حفظ مدت‌زمان در بازه 00:00 تا 24:00 جابه‌جا می‌شوند.</div>
+                    <div class="tl-muted-note">مدت هر بلاک ثابت می‌ماند و ساعت‌ها درون بازه 00:00 تا 24:00 نگه داشته می‌شوند.</div>
                 </div>
                 <div class="tl-sheet-foot">
-                    <button type="button" class="tl-btn" data-act="exec-shift">اعمال جابه‌جایی (${deltaLabel})</button>
+                    <button type="button" class="tl-btn" data-act="exec-shift">${applyLabel}</button>
                 </div>
             </div>
         `;
@@ -3462,7 +3475,7 @@
                 <div class="tl-energy-row">
                     <div class="tl-er-head">
                         <span>${c.icon} ${c.short}</span>
-                        <span><strong>${mins}</strong> دقیقه · ${pct}%</span>
+                        <span class="tl-ltr"><strong>${mins}m</strong> · ${pct}%</span>
                     </div>
                     <div class="tl-energy-track"><div style="width:${pct}%; background:${c.defaultColor};"></div></div>
                 </div>
@@ -3486,13 +3499,14 @@
 
         return `
             <div class="tl-sheet">
+                <div class="tl-sheet-handle"></div>
                 <div class="tl-sheet-head">
-                    <h3>تعادل انرژی روز</h3>
-                    <button type="button" class="tl-iconbtn is-ghost" data-act="close-sheet">✕</button>
+                    <h3>تعادل انرژی و تایمر</h3>
+                    <button type="button" class="tl-iconbtn is-ghost" data-act="close-sheet" aria-label="بستن">✕</button>
                 </div>
                 <div class="tl-sheet-body">
                     <div class="tl-energybar">${segs || ''}</div>
-                    <div class="tl-banner warn" style="align-self:flex-start;">${statusText}</div>
+                    <div class="tl-banner warn">${statusText}</div>
                     ${legend}
                     ${timerSection}
                 </div>
@@ -3507,14 +3521,15 @@
         const savedNote = (ui.store.finalized[ui.selectedDate] || {}).note || '';
         return `
             <div class="tl-sheet">
+                <div class="tl-sheet-handle"></div>
                 <div class="tl-sheet-head">
                     <h3>بازبینی شب</h3>
-                    <button type="button" class="tl-iconbtn is-ghost" data-act="close-sheet">✕</button>
+                    <button type="button" class="tl-iconbtn is-ghost" data-act="close-sheet" aria-label="بستن">✕</button>
                 </div>
                 <div class="tl-sheet-body">
-                    <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:700; font-variant-numeric:tabular-nums;">
-                        <span>انجام‌شده: <strong style="color:var(--tl-accent);">${done}</strong></span>
-                        <span>باقی‌مانده: <strong style="color:var(--tl-warning);">${rest}</strong></span>
+                    <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:700;">
+                        <span>انجام‌شده: <strong class="tl-ltr" style="color:var(--tl-accent);">${done}</strong></span>
+                        <span>باقی‌مانده: <strong class="tl-ltr" style="color:var(--tl-warning);">${rest}</strong></span>
                     </div>
                     <textarea id="tl-review-ta" class="tl-textarea" rows="3" placeholder="امروز چطور گذشت؟">${escapeHtml(savedNote)}</textarea>
                 </div>
@@ -3529,9 +3544,10 @@
     function renderShareSheetHtml() {
         return `
             <div class="tl-sheet">
+                <div class="tl-sheet-handle"></div>
                 <div class="tl-sheet-head">
                     <h3>اشتراک‌گذاری برنامه</h3>
-                    <button type="button" class="tl-iconbtn is-ghost" data-act="close-sheet">✕</button>
+                    <button type="button" class="tl-iconbtn is-ghost" data-act="close-sheet" aria-label="بستن">✕</button>
                 </div>
                 <div class="tl-sheet-body">
                     <div class="tl-share-controls">
@@ -3544,10 +3560,12 @@
                             <button type="button" class="tl-chipbtn ${ui.shareTheme === 'light' ? 'is-on' : ''}" data-act="share-theme" data-theme="light">کارت روشن</button>
                         </div>
                     </div>
-                    ${ui.shareDataUrl
-                        ? `<img src="${ui.shareDataUrl}" alt="پیش‌نمایش کارت برنامه" class="tl-share-img" />`
-                        : '<div style="text-align:center; color:var(--tl-muted); font-size:12px; padding:18px;">در حال آماده‌سازی تصویر…</div>'
-                    }
+                    <div class="tl-share-preview-box">
+                        ${ui.shareDataUrl
+                            ? `<img src="${ui.shareDataUrl}" alt="پیش‌نمایش کارت برنامه" class="tl-share-img" />`
+                            : '<div style="text-align:center; color:var(--tl-muted); font-size:12px; padding:22px;">در حال آماده‌سازی تصویر…</div>'
+                        }
+                    </div>
                 </div>
                 <div class="tl-sheet-foot">
                     <button type="button" class="tl-btn ghost" data-act="share-download">ذخیره PNG</button>
@@ -3561,7 +3579,7 @@
     function renderBackupSheetHtml() {
         const trash = ui.store.trash || [];
         const trashHtml = trash.length ? `
-            <div style="display:flex; flex-direction:column; gap:6px;">
+            <div style="display:flex; flex-direction:column; gap:5px;">
                 <div style="font-size:12px; font-weight:800;">سطل بازیابی (${trash.length})</div>
                 ${trash.slice(0, 12).map(t => `
                     <div class="tl-tr-item">
@@ -3575,9 +3593,10 @@
 
         return `
             <div class="tl-sheet">
+                <div class="tl-sheet-handle"></div>
                 <div class="tl-sheet-head">
                     <h3>سطل بازیابی و پشتیبان</h3>
-                    <button type="button" class="tl-iconbtn is-ghost" data-act="close-sheet">✕</button>
+                    <button type="button" class="tl-iconbtn is-ghost" data-act="close-sheet" aria-label="بستن">✕</button>
                 </div>
                 <div class="tl-sheet-body">
                     <div class="tl-chiprow">
@@ -3593,7 +3612,7 @@
         `;
     }
 
-    /* ==================== باتم‌شیت افزودن/ویرایش + چرخ ساعت ==================== */
+    /* ==================== باتم‌شیت افزودن/ویرایش + چرخ ساعت لمسی ==================== */
 
     function renderWheelPairHtml(kind, mins) {
         const parts = minutesToWheelParts(mins);
@@ -3619,7 +3638,8 @@
         const f = ui.form;
         if (!f) return '';
         const isEdit = Boolean(ui.sheetBlockId);
-        const overlap = f.hasTime ? findOverlap(f.date, f.startMin, f.endMin, ui.sheetBlockId) : null;
+        const hasTime = f.hasTime !== false;
+        const overlap = hasTime ? findOverlap(f.date, f.startMin, f.endMin, ui.sheetBlockId) : null;
         const overlapHtml = overlap ? `
             <div class="tl-banner danger">
                 <span>تداخل با «${escapeHtml(overlap.title)}» (${minutesToHHMM(overlap.start)} – ${minutesToHHMM(overlap.end)})</span>
@@ -3640,32 +3660,30 @@
 
         const dur = Math.max(0, f.endMin - f.startMin);
         const durChips = [30, 45, 60, 90, 120].map(m => `
-            <button type="button" class="tl-chipbtn ${dur === m ? 'is-on' : ''}" data-act="form-dur" data-min="${m}">${fmtDurShort(m)}</button>
+            <button type="button" class="tl-chipbtn tl-ltr ${dur === m ? 'is-on' : ''}" data-act="form-dur" data-min="${m}">${fmtDurShort(m)}</button>
         `).join('');
 
-        const notifyRowHtml = hasNotifyBridge() ? `
-            <div class="tl-notify-row">
-                <div>
-                    <b>🔔 یادآور و نوتیف خودکار</b>
-                    <span>بلاک‌های زمان‌دار خودکار با یادآور و تقویم گوشی همگام می‌شوند</span>
-                </div>
+        const notifyRow = hasNotifyBridge() ? `
+            <div class="tl-banner info">
+                <span>🔔 یادآوری و نوتیف این بلاک از طریق سامانه اعلان مدیریت می‌شود</span>
                 <button type="button" class="tl-chipbtn is-on" data-act="open-notify">تنظیم نوتیف</button>
             </div>
         ` : '';
 
-        const quickEditActions = isEdit ? `
+        const editQuickRow = isEdit ? `
             <div class="tl-chiprow">
-                ${f.hasTime ? `<button type="button" class="tl-chipbtn ltr" data-act="form-nudge" data-delta="-15">-15m</button>` : ''}
-                ${f.hasTime ? `<button type="button" class="tl-chipbtn ltr" data-act="form-nudge" data-delta="15">+15m</button>` : ''}
+                ${hasTime ? `<button type="button" class="tl-chipbtn tl-ltr" data-act="form-nudge" data-delta="-15">-15m</button>` : ''}
+                ${hasTime ? `<button type="button" class="tl-chipbtn tl-ltr" data-act="form-nudge" data-delta="15">+15m</button>` : ''}
                 <button type="button" class="tl-chipbtn" data-act="send-single-timer" data-id="${ui.sheetBlockId}">⏱ ارسال به تایمر</button>
             </div>
         ` : '';
 
         return `
             <div class="tl-sheet">
+                <div class="tl-sheet-handle"></div>
                 <div class="tl-sheet-head">
                     <h3>${isEdit ? 'ویرایش تایم‌بلاک' : 'تایم‌بلاک جدید'}</h3>
-                    <button type="button" class="tl-iconbtn is-ghost" data-act="close-sheet">✕</button>
+                    <button type="button" class="tl-iconbtn is-ghost" data-act="close-sheet" aria-label="بستن">✕</button>
                 </div>
                 <div class="tl-sheet-body">
                     <div class="tl-field">
@@ -3674,11 +3692,11 @@
                     </div>
 
                     <label class="tl-checkrow">
-                        <input type="checkbox" data-act="form-hastime" ${f.hasTime ? 'checked' : ''} />
-                        <span>دارای ساعت مشخص</span>
+                        <input type="checkbox" data-act="form-hastime" ${hasTime ? 'checked' : ''} />
+                        <span>دارای بازه ساعت مشخص</span>
                     </label>
 
-                    ${f.hasTime ? `
+                    ${hasTime ? `
                         <div class="tl-time-panel">
                             <div class="tl-time-summary">
                                 <span id="tl-wheel-range" class="tl-time-range">${minutesToHHMM(f.startMin)} – ${minutesToHHMM(f.endMin)}</span>
@@ -3690,10 +3708,8 @@
                             </div>
                             <div class="tl-dur-chips">${durChips}</div>
                         </div>
-                        <div id="tl-overlap-slot">${overlapHtml}</div>
                     ` : ''}
-
-                    ${quickEditActions}
+                    <div id="tl-overlap-slot">${overlapHtml}</div>
 
                     <div class="tl-field"><label>دسته</label><div class="tl-chiprow">${catChips}</div></div>
                     <div class="tl-field"><label>رنگ</label>
@@ -3712,7 +3728,8 @@
                         <label class="tl-checkrow"><input type="checkbox" data-act="form-domino" ${f.domino ? 'checked' : ''} /> ⭐ سنگ بزرگ</label>
                     </div>
 
-                    ${notifyRowHtml}
+                    ${editQuickRow}
+                    ${notifyRow}
                 </div>
                 <div class="tl-sheet-foot">
                     ${isEdit ? '<button type="button" class="tl-btn danger-ghost" data-act="delete-block">حذف</button>' : ''}
@@ -3722,10 +3739,10 @@
         `;
     }
 
-    /* ==================== چرخ ساعت: منطق ==================== */
+    /* ==================== چرخ ساعت: منطق لمسی ==================== */
 
-    function syncWheelPositions(root, smooth) {
-        if (!ui.form || !ui.form.hasTime) return;
+    function syncWheelPositions(scopeEl, smooth) {
+        if (!ui.form || ui.form.hasTime === false) return;
         const f = ui.form;
         const sp = minutesToWheelParts(f.startMin);
         const ep = minutesToWheelParts(f.endMin);
@@ -3736,7 +3753,7 @@
             'end-m': Math.round(ep.m / 5)
         };
         Object.keys(targets).forEach(key => {
-            const col = root.querySelector(`[data-wheel-col="${key}"]`);
+            const col = scopeEl.querySelector(`[data-wheel-col="${key}"]`);
             if (!col) return;
             const idx = Math.max(0, targets[key]);
             const top = idx * WHEEL_ITEM_HEIGHT;
@@ -3770,16 +3787,16 @@
         return clamped;
     }
 
-    function updateWheelSummary(root) {
-        if (!ui.form || !ui.form.hasTime) return;
+    function updateWheelSummary(scopeEl) {
+        if (!ui.form) return;
         const f = ui.form;
-        const rangeEl = root.querySelector('#tl-wheel-range');
+        const rangeEl = scopeEl.querySelector('#tl-wheel-range');
         if (rangeEl) rangeEl.textContent = `${minutesToHHMM(f.startMin)} – ${minutesToHHMM(f.endMin)}`;
-        const durEl = root.querySelector('#tl-wheel-dur');
+        const durEl = scopeEl.querySelector('#tl-wheel-dur');
         if (durEl) durEl.textContent = fmtDurFa(Math.max(0, f.endMin - f.startMin));
-        const slot = root.querySelector('#tl-overlap-slot');
+        const slot = scopeEl.querySelector('#tl-overlap-slot');
         if (slot) {
-            const overlap = findOverlap(f.date, f.startMin, f.endMin, ui.sheetBlockId);
+            const overlap = f.hasTime !== false ? findOverlap(f.date, f.startMin, f.endMin, ui.sheetBlockId) : null;
             slot.innerHTML = overlap ? `
                 <div class="tl-banner danger">
                     <span>تداخل با «${escapeHtml(overlap.title)}» (${minutesToHHMM(overlap.start)} – ${minutesToHHMM(overlap.end)})</span>
@@ -3788,8 +3805,8 @@
         }
     }
 
-    function bindWheelColumns(root) {
-        root.querySelectorAll('.tl-wheel-col').forEach(col => {
+    function bindWheelColumns(scopeEl) {
+        scopeEl.querySelectorAll('.tl-wheel-col').forEach(col => {
             const key = col.getAttribute('data-wheel-col');
             const isHour = key.endsWith('-h');
             const kind = key.indexOf('start') === 0 ? 'start' : 'end';
@@ -3799,8 +3816,8 @@
                 const idx = Math.max(0, Math.min(count - 1, Math.round(col.scrollTop / WHEEL_ITEM_HEIGHT)));
                 col.querySelectorAll('.tl-wheel-item').forEach((item, i) => item.classList.toggle('active', i === idx));
                 const clamped = setFormWheelValue(kind, isHour, isHour ? WHEEL_HOURS[idx] : WHEEL_MINUTES[idx]);
-                updateWheelSummary(root);
-                if (clamped) syncWheelPositions(root, true);
+                updateWheelSummary(scopeEl);
+                if (clamped) syncWheelPositions(scopeEl, true);
             };
 
             let ticking = false;
@@ -3817,79 +3834,140 @@
                     col.scrollTo({ top: idx * WHEEL_ITEM_HEIGHT, behavior: 'smooth' });
                     col.querySelectorAll('.tl-wheel-item').forEach((el, i) => el.classList.toggle('active', i === idx));
                     const clamped = setFormWheelValue(kind, isHour, val);
-                    updateWheelSummary(root);
-                    if (clamped) syncWheelPositions(root, true);
+                    updateWheelSummary(scopeEl);
+                    if (clamped) syncWheelPositions(scopeEl, true);
                 });
             });
         });
     }
 
-    /* ==================== رندر کل (با حفظ دقیق اسکرول بدنه) ==================== */
+    /* ==================== رندر هوشمند و تفکیک‌شده (بدون لگ و بدون پرش اسکرول) ==================== */
 
-    function render() {
+    function renderDrawerOnly() {
+        const slot = document.getElementById('tl-drawer-slot');
+        if (!slot) return;
+        slot.innerHTML = ui.drawerOpen ? renderDrawerHtml() : '';
+    }
+
+    function renderSheetOnly() {
+        const slot = document.getElementById('tl-sheet-slot');
+        if (!slot) return;
+        if (!ui.sheet) {
+            slot.innerHTML = '';
+            return;
+        }
+        const map = {
+            edit: renderEditSheetHtml,
+            paste: renderPasteSheetHtml,
+            copy: renderCopySheetHtml,
+            shift: renderShiftSheetHtml,
+            energy: renderEnergySheetHtml,
+            review: renderReviewSheetHtml,
+            share: renderShareSheetHtml,
+            backup: renderBackupSheetHtml
+        };
+        const fn = map[ui.sheet];
+        slot.innerHTML = fn ? `<div class="tl-sheetwrap"><div class="tl-backdrop" data-act="close-sheet"></div>${fn()}</div>` : '';
+        if (ui.sheet === 'edit' && ui.form && ui.form.hasTime !== false) {
+            syncWheelPositions(slot, false);
+            bindWheelColumns(slot);
+        }
+    }
+
+    function renderMainContent(animateSwap) {
+        const root = getRootEl();
+        const headSlot = root.querySelector('#tl-head-slot');
+        const viewSlot = root.querySelector('#tl-viewbar-slot');
+        const topSlot = root.querySelector('#tl-top-slot');
+        const sumSlot = root.querySelector('#tl-summary-slot');
+        const bodyEl = root.querySelector('#tl-body');
+        if (!bodyEl) return;
+
+        const prevScrollTop = bodyEl.scrollTop;
+        const sameCtx = ui._lastView === ui.viewMode && ui._lastDate === ui.selectedDate;
+
+        headSlot.innerHTML = renderHeaderHtml();
+        viewSlot.innerHTML = renderViewbarHtml();
+
+        if (ui.viewMode === 'month') {
+            const monthInfo = buildMonthInfo(ui.monthAnchor);
+            topSlot.innerHTML = renderMonthNavHtml() + renderMonthDowHtml();
+            sumSlot.innerHTML = renderMonthSummaryHtml(monthInfo);
+            bodyEl.innerHTML = renderMonthBodyHtml(monthInfo);
+        } else {
+            const dayBlocks = getBlocksForDate(ui.selectedDate);
+            topSlot.innerHTML = renderWeekStripHtml();
+            sumSlot.innerHTML = renderSummaryHtml(dayBlocks);
+            bodyEl.innerHTML = ui.viewMode === 'hour' ? renderHourBodyHtml(dayBlocks) : renderListBodyHtml(dayBlocks);
+        }
+
+        if (animateSwap && !sameCtx) {
+            bodyEl.classList.remove('is-swap');
+            void bodyEl.offsetWidth;
+            bodyEl.classList.add('is-swap');
+        }
+
+        ui._lastView = ui.viewMode;
+        ui._lastDate = ui.selectedDate;
+
+        if (ui.viewMode === 'hour' && ui.needsAutoScroll) {
+            ui.needsAutoScroll = false;
+            const day = bodyEl.querySelector('.tl-hr-day');
+            if (day) {
+                const dayRect = day.getBoundingClientRect();
+                const bodyRect = bodyEl.getBoundingClientRect();
+                const dayTop = dayRect.top - bodyRect.top + bodyEl.scrollTop;
+                const rangeStart = Number(day.getAttribute('data-range-start')) || DEFAULT_START_MIN;
+                const isToday = ui.selectedDate === getTehranTodayISO();
+                const focusMin = isToday ? getTehranNowMinutes() : rangeStart + 120;
+                const target = dayTop + ((focusMin - rangeStart) / 60 * HOUR_HEIGHT_PX) - 130;
+                bodyEl.scrollTop = Math.max(0, target);
+            }
+        } else if (sameCtx) {
+            bodyEl.scrollTop = prevScrollTop;
+        } else {
+            bodyEl.scrollTop = 0;
+        }
+    }
+
+    function updateNowLineOnly() {
+        const nowEl = document.getElementById('tl-hr-now');
+        const dayEl = document.querySelector('#tl-body .tl-hr-day');
+        if (!nowEl || !dayEl) return;
+        const rangeStart = Number(dayEl.getAttribute('data-range-start')) || DEFAULT_START_MIN;
+        const nowMins = getTehranNowMinutes();
+        nowEl.style.top = `${Math.round((nowMins - rangeStart) * (HOUR_HEIGHT_PX / 60))}px`;
+        const pill = nowEl.querySelector('.tl-hr-now-pill');
+        if (pill) pill.textContent = minutesToHHMM(nowMins);
+    }
+
+    function render(scope) {
         const root = getRootEl();
         getToastEl();
 
         if (!ui.open) {
             root.classList.remove('is-open');
             root.innerHTML = '';
+            ui.shellMounted = false;
             return;
         }
         root.classList.add('is-open');
+        const justMounted = ensureShell(root);
 
-        const prevBody = document.getElementById('tl-body');
-        const prevScrollTop = prevBody ? prevBody.scrollTop : 0;
-        const sameCtx = ui._lastView === ui.viewMode && ui._lastDate === ui.selectedDate;
-
-        let sheets = '';
-        if (ui.drawerOpen) sheets += renderDrawerHtml();
-        if (ui.sheet) {
-            const map = {
-                edit: renderEditSheetHtml,
-                paste: renderPasteSheetHtml,
-                copy: renderCopySheetHtml,
-                shift: renderShiftSheetHtml,
-                energy: renderEnergySheetHtml,
-                review: renderReviewSheetHtml,
-                share: renderShareSheetHtml,
-                backup: renderBackupSheetHtml
-            };
-            const fn = map[ui.sheet];
-            if (fn) {
-                sheets += `<div class="tl-sheetwrap"><div class="tl-backdrop" data-act="close-sheet"></div>${fn()}</div>`;
-            }
+        if (justMounted || !scope || scope === 'all') {
+            renderMainContent(false);
+            renderDrawerOnly();
+            renderSheetOnly();
+            return;
         }
-
-        root.innerHTML = renderPanelHtml() + sheets;
-
-        ui._lastView = ui.viewMode;
-        ui._lastDate = ui.selectedDate;
-
-        if (ui.sheet === 'edit' && ui.form && ui.form.hasTime) {
-            syncWheelPositions(root, false);
-            bindWheelColumns(root);
-        }
-
-        const newBody = document.getElementById('tl-body');
-        if (ui.viewMode === 'hour' && ui.needsAutoScroll) {
-            ui.needsAutoScroll = false;
-            const day = root.querySelector('.tl-hr-day');
-            if (day && newBody) {
-                const dayRect = day.getBoundingClientRect();
-                const bodyRect = newBody.getBoundingClientRect();
-                const dayTop = dayRect.top - bodyRect.top + newBody.scrollTop;
-                const rangeStart = Number(day.getAttribute('data-range-start')) || DEFAULT_START_MIN;
-                const isToday = ui.selectedDate === getTehranTodayISO();
-                const focusMin = isToday ? getTehranNowMinutes() : rangeStart + 120;
-                const target = dayTop + ((focusMin - rangeStart) / 60 * HOUR_HEIGHT_PX) - 130;
-                newBody.scrollTop = Math.max(0, target);
-            }
-        } else if (sameCtx && newBody) {
-            newBody.scrollTop = prevScrollTop;
-        }
+        if (scope === 'main') { renderMainContent(false); return; }
+        if (scope === 'main-swap') { renderMainContent(true); return; }
+        if (scope === 'drawer') { renderDrawerOnly(); return; }
+        if (scope === 'sheet') { renderSheetOnly(); return; }
+        if (scope === 'overlays') { renderDrawerOnly(); renderSheetOnly(); return; }
     }
 
-    /* ==================== کنش‌ها ==================== */
+    /* ==================== کنش‌ها و رویدادها ==================== */
 
     function openAddSheet(presetStartMin) {
         const isToday = ui.selectedDate === getTehranTodayISO();
@@ -3916,7 +3994,7 @@
         };
         ui.sheet = 'edit';
         ui.sheetBlockId = null;
-        render();
+        render('sheet');
     }
 
     function openEditSheet(blockId) {
@@ -3937,29 +4015,21 @@
         };
         ui.sheet = 'edit';
         ui.sheetBlockId = b.id;
-        render();
+        render('sheet');
     }
 
     function closeTopLayer() {
-        const notifyWrap = document.getElementById('tnf-sheet-wrap');
-        if (notifyWrap && notifyWrap.classList.contains('open')) {
-            try {
-                if (window.TiloNotify && typeof window.TiloNotify.close === 'function') window.TiloNotify.close();
-                else notifyWrap.classList.remove('open');
-            } catch (_) {}
-            return true;
-        }
         if (ui.sheet) {
             if (ui.sheet === 'paste') ui.paste.preview = null;
             ui.sheet = null;
             ui.sheetBlockId = null;
             ui.form = null;
-            render();
+            render('sheet');
             return true;
         }
         if (ui.drawerOpen) {
             ui.drawerOpen = false;
-            render();
+            render('drawer');
             return true;
         }
         return false;
@@ -3979,7 +4049,21 @@
                 ui.monthAnchor = ui.selectedDate;
                 ui.openCardMenuId = null;
                 ui.needsAutoScroll = ui.viewMode === 'hour';
-                render();
+                render('main-swap');
+                break;
+            case 'week-prev':
+                ui.weekStartISO = addDaysISO(ui.weekStartISO, -7);
+                ui.selectedDate = addDaysISO(ui.selectedDate, -7);
+                ui.monthAnchor = ui.selectedDate;
+                ui.openCardMenuId = null;
+                render('main-swap');
+                break;
+            case 'week-next':
+                ui.weekStartISO = addDaysISO(ui.weekStartISO, 7);
+                ui.selectedDate = addDaysISO(ui.selectedDate, 7);
+                ui.monthAnchor = ui.selectedDate;
+                ui.openCardMenuId = null;
+                render('main-swap');
                 break;
             case 'pick-day':
                 ui.selectedDate = day;
@@ -3988,82 +4072,76 @@
                 ui.openCardMenuId = null;
                 if (ui.viewMode === 'month') ui.viewMode = 'list';
                 ui.needsAutoScroll = ui.viewMode === 'hour';
-                render();
+                render('main-swap');
                 break;
-            case 'view-list': ui.viewMode = 'list'; ui.needsAutoScroll = false; render(); break;
-            case 'view-hour': ui.viewMode = 'hour'; ui.needsAutoScroll = true; render(); break;
-            case 'view-month': ui.viewMode = 'month'; ui.monthAnchor = ui.selectedDate; render(); break;
+            case 'view-list': ui.viewMode = 'list'; ui.needsAutoScroll = false; render('main-swap'); break;
+            case 'view-hour': ui.viewMode = 'hour'; ui.needsAutoScroll = true; render('main-swap'); break;
+            case 'view-month': ui.viewMode = 'month'; ui.monthAnchor = ui.selectedDate; render('main-swap'); break;
             case 'month-prev': {
                 const bounds = getJalaliMonthBounds(ui.monthAnchor);
                 if (bounds) ui.monthAnchor = addDaysISO(bounds.first, -1);
-                render();
+                render('main');
                 break;
             }
             case 'month-next': {
                 const bounds = getJalaliMonthBounds(ui.monthAnchor);
                 if (bounds) ui.monthAnchor = addDaysISO(bounds.last, 1);
-                render();
+                render('main');
                 break;
             }
 
-            /* ---------- نوتیف و یادآور ---------- */
+            /* ---------- نوتیف / یادآور ---------- */
             case 'open-notify':
                 openNotifyBridge();
                 break;
 
-            /* ---------- بلاک‌ها و اکشن‌های کارت ---------- */
+            /* ---------- بلاک‌ها و اکشن کارت ---------- */
             case 'add': openAddSheet(); break;
             case 'add-slot': openAddSheet(Number(el.getAttribute('data-min'))); break;
             case 'edit': openEditSheet(id); break;
-            case 'toggle-done': toggleBlockDone(id); render(); break;
-            case 'toggle-domino': toggleBlockDomino(id); render(); break;
-            case 'toggle-all': toggleAllDayDone(ui.selectedDate); render(); break;
-            case 'toggle-card-menu':
+            case 'toggle-done': toggleBlockDone(id); render('main'); break;
+            case 'toggle-domino': toggleBlockDomino(id); render('main'); break;
+            case 'toggle-all': toggleAllDayDone(ui.selectedDate); render('main'); break;
+            case 'card-menu':
                 ui.openCardMenuId = ui.openCardMenuId === id ? null : id;
-                render();
+                render('main');
                 break;
             case 'toggle-note':
                 ui.expandedNotes[id] = !ui.expandedNotes[id];
-                render();
+                render('main');
                 break;
-            case 'move-block': {
-                const dir = Number(el.getAttribute('data-dir')) || 0;
-                if (moveBlockOrder(id, dir)) render();
+            case 'move-block':
+                moveBlockOrder(id, Number(el.getAttribute('data-dir')));
+                render('main');
                 break;
-            }
-            case 'nudge-block': {
-                const delta = Number(el.getAttribute('data-delta')) || 0;
-                if (nudgeBlockTime(id, delta)) render();
+            case 'nudge-block':
+                nudgeBlockTime(id, Number(el.getAttribute('data-delta')));
+                render('main');
                 break;
-            }
             case 'send-single-timer':
-                sendBlocksToStudyTimer([id]);
+                if (id) sendBlocksToStudyTimer([id]);
                 break;
-            case 'delete-card':
-                deleteBlockToTrash(id);
-                render();
+            case 'quick-delete':
+                if (id) { deleteBlockToTrash(id); render('main'); }
                 break;
             case 'delete-block':
-                if (ui.sheetBlockId) {
-                    deleteBlockToTrash(ui.sheetBlockId);
-                    render();
-                }
+                if (ui.sheetBlockId) { deleteBlockToTrash(ui.sheetBlockId); render('all'); }
                 break;
 
             /* ---------- کشو و شیت‌ها ---------- */
-            case 'open-drawer': ui.drawerOpen = true; render(); break;
-            case 'close-drawer': ui.drawerOpen = false; render(); break;
+            case 'open-drawer': ui.drawerOpen = true; render('drawer'); break;
+            case 'close-drawer': ui.drawerOpen = false; render('drawer'); break;
             case 'close-sheet':
                 if (ui.sheet === 'paste') ui.paste.preview = null;
                 ui.sheet = null;
                 ui.sheetBlockId = null;
                 ui.form = null;
-                render();
+                render('sheet');
                 break;
             case 'tool': {
                 ui.drawerOpen = false;
                 if (tool === 'notify') {
-                    render();
+                    render('drawer');
                     openNotifyBridge();
                     break;
                 }
@@ -4074,39 +4152,38 @@
                     generateSharePreview();
                 }
                 if (tool === 'energy') { ui.energyChecked = {}; }
-                render();
+                render('overlays');
                 break;
             }
 
             /* ---------- فرم ویرایش ---------- */
             case 'form-cat':
                 if (ui.form) {
-                    ui.form.category = el.getAttribute('data-cat');
-                    render();
+                    const cat = el.getAttribute('data-cat');
+                    ui.form.category = cat;
+                    if (CATEGORIES[cat]) ui.form.color = CATEGORIES[cat].defaultColor;
+                    render('sheet');
                 }
                 break;
             case 'form-color':
-                if (ui.form) {
-                    ui.form.color = normalizeHex6(el.getAttribute('data-color'));
-                    render();
-                }
+                if (ui.form) { ui.form.color = normalizeHex6(el.getAttribute('data-color')); render('sheet'); }
                 break;
             case 'form-dur': {
                 if (!ui.form) break;
                 const dur = Number(el.getAttribute('data-min')) || 60;
                 ui.form.endMin = Math.min(1440, ui.form.startMin + dur);
                 if (ui.form.endMin <= ui.form.startMin) ui.form.startMin = Math.max(0, ui.form.endMin - dur);
-                render();
+                render('sheet');
                 break;
             }
             case 'form-nudge': {
-                if (!ui.form || !ui.form.hasTime) break;
-                const delta = Number(el.getAttribute('data-delta')) || 0;
+                if (!ui.form || ui.form.hasTime === false) break;
+                const d = Number(el.getAttribute('data-delta')) || 0;
                 const dur = Math.max(5, ui.form.endMin - ui.form.startMin);
-                const nextStart = Math.max(0, Math.min(1440 - dur, ui.form.startMin + delta));
-                ui.form.startMin = nextStart;
-                ui.form.endMin = nextStart + dur;
-                render();
+                const nextS = Math.max(0, Math.min(1440 - dur, ui.form.startMin + d));
+                ui.form.startMin = nextS;
+                ui.form.endMin = nextS + dur;
+                render('sheet');
                 break;
             }
             case 'fix-overlap': {
@@ -4118,11 +4195,12 @@
                     ui.form.endMin = Math.min(1440, ui.form.startMin + dur);
                     if (ui.form.endMin <= ui.form.startMin) ui.form.endMin = Math.min(1440, ui.form.startMin + 30);
                 }
-                render();
+                render('sheet');
                 break;
             }
             case 'save-block': {
                 if (!ui.form) break;
+                const hasTime = ui.form.hasTime !== false;
                 upsertBlock({
                     id: ui.sheetBlockId || undefined,
                     date: ui.form.date,
@@ -4130,15 +4208,15 @@
                     note: ui.form.note,
                     category: ui.form.category,
                     color: ui.form.color,
-                    start: ui.form.hasTime ? ui.form.startMin : null,
-                    end: ui.form.hasTime ? ui.form.endMin : null,
+                    start: hasTime ? ui.form.startMin : null,
+                    end: hasTime ? ui.form.endMin : null,
                     done: ui.form.done,
                     domino: ui.form.domino
                 });
                 ui.sheet = null;
                 ui.sheetBlockId = null;
                 ui.form = null;
-                render();
+                render('all');
                 break;
             }
 
@@ -4147,11 +4225,11 @@
                 const ta = document.getElementById('tl-paste-ta');
                 ui.paste.raw = ta ? ta.value : ui.paste.raw;
                 const parsed = parseScheduleText(ui.paste.raw);
-                if (!parsed || !parsed.blocks.length) { showToast('متنی با فرمت ساعت پیدا نشد'); break; }
+                if (!parsed || !parsed.blocks.length) { showToast('متنی با فرمت معتبر پیدا نشد'); break; }
                 if (parsed.detectedTarget && (ui.paste.target === 'selected' || !ui.paste.target)) ui.paste.target = parsed.detectedTarget;
                 if (parsed.detectedApplyMode) ui.paste.apply = parsed.detectedApplyMode;
                 ui.paste.preview = { blocks: parsed.blocks, apply: ui.paste.apply, target: ui.paste.target };
-                render();
+                render('sheet');
                 break;
             }
             case 'apply-paste':
@@ -4160,13 +4238,13 @@
                     ui.paste.preview.target = ui.paste.target;
                 }
                 applyPastePreview();
-                render();
+                render('all');
                 break;
             case 'paste-all': {
                 if (!ui.paste.preview) break;
                 const on = el.getAttribute('data-on') === '1';
                 ui.paste.preview.blocks.forEach(b => { b.selected = on; });
-                render();
+                render('sheet');
                 break;
             }
 
@@ -4175,46 +4253,41 @@
                 const targetDate = resolveTargetDateFromMode(ui.copy.target);
                 copyDay(ui.selectedDate, targetDate, ui.copy.apply);
                 ui.sheet = null;
-                render();
+                render('all');
                 break;
             }
 
-            /* ---------- تأخیر / جلو انداختن گروهی ---------- */
-            case 'shift-chip': {
-                const delta = Number(el.getAttribute('data-delta')) || 15;
-                ui.shift.delta = delta;
-                ui.shift.customMins = String(Math.abs(delta));
-                render();
+            /* ---------- تأخیر / جلو انداختن ---------- */
+            case 'shift-chip':
+                ui.shift.delta = Number(el.getAttribute('data-delta')) || 30;
+                render('sheet');
                 break;
-            }
-            case 'exec-shift': {
-                const shifted = applyBatchShift(ui.selectedDate, ui.shift.delta, ui.shift.includeDone);
-                if (shifted > 0) ui.sheet = null;
-                render();
-                break;
-            }
-            case 'exec-shift-custom': {
+            case 'shift-custom-apply': {
                 const sign = Number(el.getAttribute('data-sign')) || 1;
                 const customEl = document.getElementById('tl-shift-custom');
                 const rawVal = customEl ? customEl.value : ui.shift.customMins;
-                const mins = Math.abs(parseInt(toEnDigits(rawVal), 10) || 0);
-                if (!mins) { showToast('مقدار دقیقه معتبر وارد کنید'); break; }
-                const clamped = Math.max(1, Math.min(720, mins));
-                ui.shift.customMins = String(clamped);
-                ui.shift.delta = sign * clamped;
-                const shifted = applyBatchShift(ui.selectedDate, sign * clamped, ui.shift.includeDone);
-                if (shifted > 0) ui.sheet = null;
-                render();
+                const mins = Math.abs(Math.round(Number(toEnDigits(rawVal)) || 0));
+                if (!mins) { showToast('مقدار دقیقه را وارد کنید'); break; }
+                ui.shift.customMins = String(mins);
+                ui.shift.delta = sign * mins;
+                const moved = applyBatchShift(ui.selectedDate, sign * mins, ui.shift.includeDone);
+                if (moved > 0) ui.sheet = null;
+                render('all');
+                break;
+            }
+            case 'exec-shift': {
+                const delta = Number(ui.shift.delta) || 0;
+                const moved = applyBatchShift(ui.selectedDate, delta, ui.shift.includeDone);
+                if (moved > 0) ui.sheet = null;
+                render('all');
                 break;
             }
 
             /* ---------- تعادل انرژی و تایمر ---------- */
             case 'send-timer': {
                 const ids = Object.keys(ui.energyChecked);
-                if (sendBlocksToStudyTimer(ids)) {
-                    ui.sheet = null;
-                }
-                render();
+                if (sendBlocksToStudyTimer(ids)) ui.sheet = null;
+                render('sheet');
                 break;
             }
 
@@ -4228,38 +4301,42 @@
                 saveNightReviewToNotes(ui.selectedDate, note, dayBlocks.filter(b => b.done).length, dayBlocks.length);
                 showToast('بازبینی شب ذخیره شد 🌙');
                 ui.sheet = null;
-                render();
+                render('sheet');
                 break;
             }
             case 'carry-tomorrow':
                 carryUndoneToTomorrow(ui.selectedDate);
                 ui.sheet = null;
-                render();
+                render('all');
                 break;
 
             /* ---------- اشتراک‌گذاری ---------- */
             case 'share-scope':
-                ui.shareScope = el.getAttribute('data-scope');
+                ui.shareScope = el.getAttribute('data-scope') === 'week' ? 'week' : 'day';
                 generateSharePreview();
-                render();
+                render('sheet');
                 break;
             case 'share-theme':
-                ui.shareTheme = el.getAttribute('data-theme');
+                ui.shareTheme = el.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
                 generateSharePreview();
-                render();
+                render('sheet');
                 break;
             case 'share-send': shareOrDownloadColorfulImage(false); break;
             case 'share-download': shareOrDownloadColorfulImage(true); break;
             case 'share-copytext': copyPlainTextSchedule(); break;
 
             /* ---------- پشتیبان و سطل ---------- */
-            case 'restore-trash': restoreFromTrash(id); render(); break;
+            case 'restore-trash': restoreFromTrash(id); render('all'); break;
             case 'restore-autobackup': {
                 const backup = localStorage.getItem(BACKUP_KEY);
                 if (backup) {
-                    ui.store = saveStore(normalizeStore(JSON.parse(backup)), { backup: false });
-                    showToast('بکاپ خودکار بازگردانی شد ✓');
-                    render();
+                    try {
+                        ui.store = saveStore(normalizeStore(JSON.parse(backup)), { backup: false });
+                        showToast('بکاپ خودکار بازگردانی شد ✓');
+                    } catch (_) {
+                        showToast('بازیابی بکاپ خودکار ناموفق بود');
+                    }
+                    render('all');
                 }
                 break;
             }
@@ -4268,7 +4345,9 @@
                 const a = document.createElement('a');
                 a.href = URL.createObjectURL(blob);
                 a.download = `tilo-timeblock-${getTehranTodayISO()}.json`;
+                document.body.appendChild(a);
                 a.click();
+                document.body.removeChild(a);
                 setTimeout(() => URL.revokeObjectURL(a.href), 1500);
                 showToast('پشتیبان دانلود شد ✓');
                 break;
@@ -4277,23 +4356,24 @@
     }
 
     function bindRootEvents(root) {
-        const clickActs = new Set([
-            'close', 'go-today', 'pick-day', 'view-list', 'view-hour', 'view-month',
-            'month-prev', 'month-next', 'open-notify',
-            'add', 'add-slot', 'edit', 'toggle-done', 'toggle-domino', 'toggle-all',
-            'toggle-card-menu', 'toggle-note', 'move-block', 'nudge-block', 'send-single-timer',
-            'delete-card', 'delete-block', 'open-drawer', 'close-drawer', 'close-sheet', 'tool',
-            'form-cat', 'form-color', 'form-dur', 'form-nudge', 'fix-overlap', 'save-block',
-            'parse-paste', 'apply-paste', 'paste-all', 'exec-copy',
-            'shift-chip', 'exec-shift', 'exec-shift-custom', 'send-timer', 'save-review',
-            'carry-tomorrow', 'share-scope', 'share-theme', 'share-send', 'share-download',
-            'share-copytext', 'restore-trash', 'restore-autobackup', 'export-json'
-        ]);
-
         root.addEventListener('click', e => {
             const target = e.target.closest('[data-act]');
             if (!target || !root.contains(target)) return;
             const act = target.getAttribute('data-act');
+            const clickActs = new Set([
+                'close', 'go-today', 'week-prev', 'week-next', 'pick-day', 'view-list', 'view-hour', 'view-month',
+                'month-prev', 'month-next', 'open-notify',
+                'add', 'add-slot', 'edit', 'toggle-done', 'toggle-domino', 'toggle-all',
+                'card-menu', 'toggle-note', 'move-block', 'nudge-block', 'send-single-timer',
+                'quick-delete', 'delete-block',
+                'open-drawer', 'close-drawer', 'close-sheet', 'tool',
+                'form-cat', 'form-color', 'form-dur', 'form-nudge', 'fix-overlap', 'save-block',
+                'parse-paste', 'apply-paste', 'paste-all', 'exec-copy',
+                'shift-chip', 'shift-custom-apply', 'exec-shift',
+                'send-timer', 'save-review', 'carry-tomorrow',
+                'share-scope', 'share-theme', 'share-send', 'share-download', 'share-copytext',
+                'restore-trash', 'restore-autobackup', 'export-json'
+            ]);
             if (clickActs.has(act)) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -4308,9 +4388,8 @@
             if (act === 'form-title' && ui.form) ui.form.title = target.value;
             else if (act === 'form-note' && ui.form) ui.form.note = target.value;
             else if (act === 'form-color-input' && ui.form) ui.form.color = normalizeHex6(target.value);
-            else if (act === 'shift-custom') {
-                ui.shift.customMins = target.value;
-            }
+            else if (act === 'paste-raw') ui.paste.raw = target.value;
+            else if (act === 'shift-custom') ui.shift.customMins = target.value;
         });
 
         root.addEventListener('change', e => {
@@ -4319,34 +4398,37 @@
             const act = target.getAttribute('data-act');
             switch (act) {
                 case 'form-hastime':
-                    if (ui.form) { ui.form.hasTime = target.checked; render(); }
+                    if (ui.form) { ui.form.hasTime = target.checked; render('sheet'); }
                     break;
                 case 'form-done': if (ui.form) ui.form.done = target.checked; break;
                 case 'form-domino': if (ui.form) ui.form.domino = target.checked; break;
-                case 'shift-include-done':
-                    ui.shift.includeDone = target.checked;
-                    render();
-                    break;
                 case 'paste-target': ui.paste.target = target.value; break;
                 case 'paste-mode': ui.paste.apply = target.value; break;
                 case 'paste-chk': {
                     const idx = Number(target.getAttribute('data-idx'));
                     if (ui.paste.preview && ui.paste.preview.blocks[idx]) {
                         ui.paste.preview.blocks[idx].selected = target.checked;
-                        render();
+                        render('sheet');
                     }
                     break;
                 }
                 case 'copy-target': ui.copy.target = target.value; break;
                 case 'copy-mode': ui.copy.apply = target.value; break;
+                case 'shift-include-done':
+                    ui.shift.includeDone = target.checked;
+                    render('sheet');
+                    break;
                 case 'timer-chk':
                     if (target.checked) ui.energyChecked[target.getAttribute('data-id')] = true;
                     else delete ui.energyChecked[target.getAttribute('data-id')];
                     break;
-                case 'form-color-input': {
-                    if (ui.form) { ui.form.color = normalizeHex6(target.value); rememberCustomColor(ui.form.color); render(); }
+                case 'form-color-input':
+                    if (ui.form) {
+                        ui.form.color = normalizeHex6(target.value);
+                        rememberCustomColor(ui.form.color);
+                        render('sheet');
+                    }
                     break;
-                }
                 case 'import-json': {
                     const file = target.files && target.files[0];
                     if (!file) break;
@@ -4355,7 +4437,7 @@
                         try {
                             ui.store = saveStore(normalizeStore(JSON.parse(String(reader.result))), { backup: true });
                             showToast('پشتیبان بازیابی شد ✓');
-                            render();
+                            render('all');
                         } catch (_) {
                             showToast('فایل پشتیبان نامعتبر است');
                         }
@@ -4381,26 +4463,25 @@
         if (!ui.open) {
             lockPageScroll();
             ui.open = true;
+            ui.shellMounted = false;
             ui.needsAutoScroll = ui.viewMode === 'hour';
             ui._lastView = null;
             ui._lastDate = null;
             try { document.body.classList.add('tltb-planner-open'); } catch (_) {}
         }
-        render();
+        render('all');
     }
 
     function closePlanner() {
-        if (!ui.open) {
-            unlockPageScroll();
-            return;
-        }
+        if (!ui.open) return;
         ui.open = false;
+        ui.shellMounted = false;
         ui.drawerOpen = false;
         ui.sheet = null;
         ui.sheetBlockId = null;
         ui.openCardMenuId = null;
         ui.form = null;
-        render();
+        render('all');
         unlockPageScroll();
         try { document.body.classList.remove('tltb-planner-open'); } catch (_) {}
     }
@@ -4464,7 +4545,7 @@
         toggle: togglePlanner,
         toggleBlockDomino: id => {
             const res = toggleBlockDomino(id);
-            if (ui.open) render();
+            if (ui.open) render('main');
             return res;
         },
         sendBlocksToStudyTimer,
@@ -4473,7 +4554,7 @@
         getTodayBlocks: () => getBlocksForDate(getTehranTodayISO()),
         refresh: () => {
             ui.store = loadStore();
-            if (ui.open) render();
+            if (ui.open) render('main');
         }
     };
 
@@ -4482,12 +4563,12 @@
 
     window.addEventListener('tilo:planner-updated', () => {
         ui.store = loadStore();
-        if (ui.open && !ui.sheet && !ui.drawerOpen) render();
+        if (ui.open && !ui.sheet && !ui.drawerOpen) render('main');
     });
 
     setInterval(() => {
-        if (ui.open && !ui.sheet && !ui.drawerOpen && ui.selectedDate === getTehranTodayISO() && ui.viewMode === 'hour') {
-            render();
+        if (ui.open && ui.selectedDate === getTehranTodayISO() && ui.viewMode === 'hour') {
+            updateNowLineOnly();
         }
     }, 60000);
 
