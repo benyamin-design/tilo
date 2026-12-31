@@ -1252,14 +1252,14 @@
             }
 
             /* ---------- ریشه اورلی ---------- */
-            #tltb-root {
-                position: fixed;
-                inset: 0;
-                z-index: 2147483000;
-                display: none;
+            html body > #tltb-root {
+                position: fixed !important;
+                inset: 0 !important;
+                z-index: 2147483000 !important;
+                display: none !important;
                 font-family: var(--tl-font);
             }
-            #tltb-root.is-open { display: block; }
+            html body > #tltb-root.is-open { display: block !important; }
             #tltb-root * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
             .tl-scrim {
@@ -1980,12 +1980,13 @@
             }
 
             /* ---------- توست ---------- */
-            #tltb-toast {
-                position: fixed;
+            html body > #tltb-toast {
+                position: fixed !important;
                 bottom: calc(24px + env(safe-area-inset-bottom, 0px));
                 left: 50%;
                 transform: translateX(-50%) translateY(12px);
-                z-index: 2147483600;
+                z-index: 2147483600 !important;
+                display: block !important;
                 max-width: min(88vw, 420px);
                 padding: 10px 18px;
                 border-radius: 12px;
@@ -2001,7 +2002,7 @@
                 transition: opacity 0.2s ease, transform 0.2s ease;
                 box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
             }
-            #tltb-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+            html body > #tltb-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
             /* ---------- انیمیشن‌ها (با احترام به reduced-motion) ---------- */
             @media (prefers-reduced-motion: no-preference) {
