@@ -1,11 +1,11 @@
 /**
- * tilo | ماژول «تایمر تمرکز» — نسخه v3 (Full Part Completion Modal + Today Queue Fix + Vue Bridge)
+ * tilo | ماژول «تایمر تمرکز» — نسخه v4 (Strict Today Filter + Descriptive Count + Save-For-Later)
  * ---------------------------------------------------------------
  * - حفظ کامل کلیدهای localStorage: sp_pro_parts، tilo_martell_planner، tilo_timer_session_v1، tilo_timer_prefs_v1
- * - رفع کامل نمایش پارت فعال و لیست پارت‌های امروز در پایین تب تایمر (پشتیبانی از همه فرمت‌های تاریخ شمسی)
- * - باز شدن تضمینی مودال مدرن «ویرایش پارت» (زمان واقعی، تست درست/غلط/نزده، یادداشت، ذخیره نهایی) پس از اتمام تایمر یا ویرایش/تکمیل پارت
- * - همگام‌سازی کامل با Vue 3 (TiloPlus.vueState.parts / reloadParts / رویدادها) + زیباسازی غیرمخرب مودال Vue در تب پارت‌ها
- * - طراحی آرام مات شیشه‌ای، RTL فارسی، اعداد انگلیسی (0-9)، تم روز و شب (--t-*)، لمس ≥44px
+ * - فیلتر دقیق پارت‌های امروز (Asia/Tehran): تطبیق قطعی dateISO یا dateStr بدون نمایش پارت‌های روزهای دیگر
+ * - مودال کامل «ویرایش پارت»: عنوان/مبحث، زمان واقعی، تعداد سوالات تشریحی (descriptiveCount)، تست درست/غلط/نزده، یادداشت کوتاه
+ * - دو مسیر واضح ذخیره در فوتر مودال: «ذخیره نهایی» (تکمیل‌شده) و «ذخیره برای بعد (در انتظار بماند)»
+ * - همگام‌سازی کامل با Vue 3 (TiloPlus.vueState.parts / reloadParts) + طراحی آرام مات شیشه‌ای، RTL فارسی، اعداد انگلیسی (0-9)
  */
 (function () {
     'use strict';
@@ -38,7 +38,8 @@
         autoNextBreak: false,
         wakeLockEnabled: true,
         lockNotifEnabled: false,
-        mediaSessionEnabled: true
+        mediaSessionEnabled: true,
+        showDatelessPending: false
     };
 
     const POMO_PRESETS = [
@@ -112,50 +113,101 @@
     function normalizeDateToken(str) {
         return toEnDigits(String(str || ''))
             .trim()
-            .replace(/[‌‏‎]/g, ' ')
+            .replace(/[\u200c\u200f\u200e\u061c]/g, ' ')
+            .replace(/[،,]/g, ' ')
             .replace(/\s+/g, ' ')
+            .replace(/\s*\/\s*/g, '/')
             .replace(/[-.]/g, '/')
-            .replace(/\/0+(\d)/g, '/$1');
+            .replace(/(^|\/)0+(\d)/g, '$1$2')
+            .trim();
     }
 
-    function getTodayDateTokens() {
+    function normalizeISODate(str) {
+        const clean = toEnDigits(String(str || '')).trim();
+        const m = clean.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+        if (!m) return '';
+        return `${m[1]}-${pad2(m[2])}-${pad2(m[3])}`;
+    }
+
+    function getTodayExactDateStrings() {
         const now = new Date();
-        const tokens = new Set();
+        const exact = new Set();
+        const add = v => {
+            const n = normalizeDateToken(v);
+            if (n) exact.add(n);
+        };
+
         const iso = getTehranTodayISO();
-        tokens.add(normalizeDateToken(iso));
-        tokens.add(normalizeDateToken(getTehranTodayFa()));
+        add(iso);
+        add(getTehranTodayFa());
+
         try {
             const numFa = new Intl.DateTimeFormat('fa-IR', {
                 timeZone: 'Asia/Tehran', year: 'numeric', month: 'numeric', day: 'numeric'
             }).format(now);
-            tokens.add(normalizeDateToken(numFa));
+            add(numFa);
         } catch (_) {}
+
         try {
             const numFa2 = new Intl.DateTimeFormat('fa-IR', {
                 timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit'
             }).format(now);
-            tokens.add(normalizeDateToken(numFa2));
+            add(numFa2);
         } catch (_) {}
+
         try {
-            const shortFa = new Intl.DateTimeFormat('fa-IR', {
-                timeZone: 'Asia/Tehran', month: 'long', day: 'numeric'
+            const fullWeekdayFa = new Intl.DateTimeFormat('fa-IR', {
+                timeZone: 'Asia/Tehran', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
             }).format(now);
-            tokens.add(normalizeDateToken(shortFa));
+            add(fullWeekdayFa);
         } catch (_) {}
-        return tokens;
+
+        try {
+            const parts = new Intl.DateTimeFormat('fa-IR', {
+                timeZone: 'Asia/Tehran', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+            }).formatToParts(now);
+            const get = t => (parts.find(x => x.type === t) || {}).value || '';
+            const w = get('weekday'), d = get('day'), m = get('month'), y = get('year');
+            if (d && m && y) {
+                add(`${d} ${m} ${y}`);
+                add(`${y} ${m} ${d}`);
+                if (w) {
+                    add(`${w} ${d} ${m} ${y}`);
+                    add(`${w}، ${d} ${m} ${y}`);
+                }
+            }
+        } catch (_) {}
+
+        return exact;
     }
 
-    function isPartForToday(p, todayISO, todayTokens) {
+    function hasAnyPartDate(p) {
         if (!p || typeof p !== 'object') return false;
-        if (p.dateISO && normalizeDateToken(p.dateISO) === normalizeDateToken(todayISO)) return true;
-        if (p.date && normalizeDateToken(p.date) === normalizeDateToken(todayISO)) return true;
-        if (p.dateStr) {
-            const norm = normalizeDateToken(p.dateStr);
-            if (todayTokens.has(norm)) return true;
-            for (const tok of todayTokens) {
-                if (tok.length >= 4 && norm.includes(tok)) return true;
-            }
+        return Boolean(
+            String(p.dateISO || '').trim() ||
+            String(p.date || '').trim() ||
+            String(p.dateStr || '').trim()
+        );
+    }
+
+    function isPartForToday(p, todayISO, todayExactSet) {
+        if (!p || typeof p !== 'object') return false;
+        const isoTarget = normalizeISODate(todayISO);
+
+        // اولویت ۱: تطبیق دقیق dateISO یا date (در صورت وجود، معیار قطعی است)
+        const rawIso = String(p.dateISO || p.date || '').trim();
+        if (rawIso) {
+            const normIso = normalizeISODate(rawIso);
+            if (normIso) return normIso === isoTarget;
+            return todayExactSet.has(normalizeDateToken(rawIso));
         }
+
+        // اولویت ۲: تطبیق دقیق dateStr با یکی از فرمت‌های کامل امروز (بدون includes جزئی)
+        const rawStr = String(p.dateStr || '').trim();
+        if (rawStr) {
+            return todayExactSet.has(normalizeDateToken(rawStr));
+        }
+
         return false;
     }
 
@@ -583,22 +635,21 @@
     function getTodayParts() {
         const all = readAllParts();
         const todayISO = getTehranTodayISO();
-        const todayTokens = getTodayDateTokens();
+        const todayExactSet = getTodayExactDateStrings();
+        const allowDateless = Boolean(state && state.prefs && state.prefs.showDatelessPending);
 
         const filtered = all.filter(p => {
             if (!p || typeof p !== 'object') return false;
-            if (isPartForToday(p, todayISO, todayTokens)) return true;
-            // پارت‌های در صف (انجام‌نشده) همیشه باید در دسترس تایمر باشند
-            if (!isPartDone(p)) return true;
+            if (isPartForToday(p, todayISO, todayExactSet)) return true;
+            if (allowDateless && !hasAnyPartDate(p) && !isPartDone(p)) return true;
             return false;
         });
 
-        // ترتیب: پارت‌های انجام‌نشده امروز اول -> سایر انجام‌نشده‌ها -> انجام‌شده‌های امروز
+        // ترتیب: انجام‌نشده‌های امروز اول، سپس کامل‌شده‌های امروز
         return filtered.sort((a, b) => {
             const doneDiff = Number(isPartDone(a)) - Number(isPartDone(b));
             if (doneDiff !== 0) return doneDiff;
-            const todayDiff = Number(isPartForToday(b, todayISO, todayTokens)) - Number(isPartForToday(a, todayISO, todayTokens));
-            return todayDiff;
+            return Number(isPartForToday(b, todayISO, todayExactSet)) - Number(isPartForToday(a, todayISO, todayExactSet));
         });
     }
 
@@ -680,6 +731,7 @@
             category: 'deep',
             plannedTime: Math.max(mins, Number(state.prefs.mode === 'pomodoro' ? state.prefs.focusMin : state.prefs.freeTargetMin) || mins),
             realTime: mins,
+            descriptiveCount: 0,
             status: doneToken,
             completedAt: Date.now(),
             tests: { correct: 0, wrong: 0, unanswered: 0, total: 0 }
@@ -687,18 +739,19 @@
         return writeAllParts([newPart, ...all]);
     }
 
-    function savePartModalToStorage(form) {
+    function savePartModalToStorage(form, markDoneOverride) {
         if (!form) return { ok: false, part: null };
         const all = readAllParts();
         const doneToken = detectDoneStatusToken(all);
         const realTime = Math.max(0, Math.round(Number(toEnDigits(form.realTime)) || 0));
+        const descriptiveCount = Math.max(0, Math.round(Number(toEnDigits(form.descriptiveCount)) || 0));
         const correct = Math.max(0, Math.round(Number(toEnDigits(form.correct)) || 0));
         const wrong = Math.max(0, Math.round(Number(toEnDigits(form.wrong)) || 0));
         const unanswered = Math.max(0, Math.round(Number(toEnDigits(form.unanswered)) || 0));
         const total = correct + wrong + unanswered;
         const cleanTitle = String(form.title || '').trim() || 'تمرکز آزاد';
         const cleanNote = String(form.note || '').trim();
-        const markDone = Boolean(form.markDone);
+        const markDone = markDoneOverride !== undefined ? Boolean(markDoneOverride) : Boolean(form.markDone);
 
         if (form.partId !== null && form.partId !== undefined && form.partId !== '') {
             const idx = all.findIndex(p => p && String(p.id) === String(form.partId));
@@ -711,8 +764,9 @@
                     description: cleanNote,
                     ...(prev.note !== undefined ? { note: cleanNote } : {}),
                     realTime,
+                    descriptiveCount,
+                    ...(prev.descriptive !== undefined ? { descriptive: descriptiveCount } : {}),
                     status: markDone ? doneToken : 'pending',
-                    ...(markDone ? { completedAt: Date.now() } : {}),
                     tests: {
                         ...(prev.tests && typeof prev.tests === 'object' ? prev.tests : {}),
                         correct,
@@ -721,19 +775,25 @@
                         total
                     }
                 };
+                if (markDone) {
+                    updated.completedAt = Date.now();
+                } else {
+                    delete updated.completedAt;
+                    if (updated.done !== undefined) updated.done = false;
+                }
                 all[idx] = updated;
                 const ok = writeAllParts(all);
                 if (ok) {
                     if (markDone && updated.sourceBlockId) syncPlannerBlockDone(updated.sourceBlockId);
                     try {
-                        window.dispatchEvent(new CustomEvent('tilo:part-completed', { detail: { part: updated } }));
+                        window.dispatchEvent(new CustomEvent('tilo:part-completed', { detail: { part: updated, completed: markDone } }));
                     } catch (_) {}
                 }
                 return { ok, part: updated };
             }
         }
 
-        // ثبت جلسه تمرکز آزاد به عنوان پارت جدید در sp_pro_parts
+        // ثبت جلسه تمرکز آزاد به عنوان پارت جدید در sp_pro_parts برای امروز تهران
         const todayISO = getTehranTodayISO();
         const todayFa = getTehranTodayFa();
         const plannedBase = Number(form.plannedTime) || Number(state.prefs.mode === 'pomodoro' ? state.prefs.focusMin : state.prefs.freeTargetMin) || Math.max(1, realTime);
@@ -750,6 +810,7 @@
             category: 'deep',
             plannedTime: Math.max(1, Math.round(plannedBase)),
             realTime: Math.max(1, realTime),
+            descriptiveCount,
             status: markDone ? doneToken : 'pending',
             ...(markDone ? { completedAt: Date.now() } : {}),
             tests: { correct, wrong, unanswered, total }
@@ -757,7 +818,7 @@
         const ok = writeAllParts([created, ...all]);
         if (ok) {
             try {
-                window.dispatchEvent(new CustomEvent('tilo:part-completed', { detail: { part: created } }));
+                window.dispatchEvent(new CustomEvent('tilo:part-completed', { detail: { part: created, completed: markDone } }));
             } catch (_) {}
         }
         return { ok, part: created };
@@ -786,7 +847,8 @@
                 autoNextBreak: Boolean(p.autoNextBreak),
                 wakeLockEnabled: p.wakeLockEnabled !== false,
                 lockNotifEnabled: Boolean(p.lockNotifEnabled && getNotifPermission() === 'granted'),
-                mediaSessionEnabled: p.mediaSessionEnabled !== false
+                mediaSessionEnabled: p.mediaSessionEnabled !== false,
+                showDatelessPending: Boolean(p.showDatelessPending)
             };
         } catch (_) {
             return { ...DEFAULT_PREFS };
@@ -1157,6 +1219,11 @@
 
         const tests = (existing && existing.tests && typeof existing.tests === 'object') ? existing.tests : {};
         const isNonStudy = Boolean(existing && (existing.isNonStudy || existing.isLife || existing.category === 'recovery' || existing.category === 'health'));
+        const existingDesc = existing
+            ? (existing.descriptiveCount !== undefined && existing.descriptiveCount !== null
+                ? existing.descriptiveCount
+                : (existing.descriptive !== undefined && existing.descriptive !== null ? existing.descriptive : 0))
+            : 0;
 
         state.partModal = {
             partId: existing ? existing.id : null,
@@ -1166,9 +1233,10 @@
             plannedTime: existing ? Math.max(0, Math.round(Number(existing.plannedTime) || 0)) : Math.max(0, Math.round(Number(state.prefs.mode === 'pomodoro' ? state.prefs.focusMin : state.prefs.freeTargetMin) || 0)),
             addedFocusMin: fromFinish ? Math.max(1, addedFocusMin) : 0,
             realTime: suggestedReal,
-            correct: Math.max(0, Math.round(Number(tests.correct) || 0)),
-            wrong: Math.max(0, Math.round(Number(tests.wrong) || 0)),
-            unanswered: Math.max(0, Math.round(Number(tests.unanswered) || 0)),
+            descriptiveCount: Math.max(0, Math.round(Number(toEnDigits(existingDesc)) || 0)),
+            correct: Math.max(0, Math.round(Number(toEnDigits(tests.correct)) || 0)),
+            wrong: Math.max(0, Math.round(Number(toEnDigits(tests.wrong)) || 0)),
+            unanswered: Math.max(0, Math.round(Number(toEnDigits(tests.unanswered)) || 0)),
             note: existing ? String(existing.description || existing.note || '').trim() : '',
             markDone: fromFinish ? true : (existing ? isPartDone(existing) : true),
             isNonStudy,
@@ -2424,13 +2492,31 @@
                 .ttm-textarea, .ttm-input { font-size: 16px; }
             }
             .ttm-textarea:focus { border-color: var(--tm-accent); }
+            .ttm-req-star {
+                color: var(--tm-accent);
+                font-weight: 800;
+                margin-inline-start: 2px;
+            }
             .ttm-pm-foot {
                 flex: none;
                 display: flex;
+                flex-direction: column;
                 gap: 8px;
                 padding: 12px 16px 14px;
                 border-top: 1px solid var(--tm-glass-border);
                 background: var(--tm-glass);
+            }
+            .ttm-pm-foot .ttm-btn {
+                width: 100%;
+                min-height: 48px;
+            }
+            .ttm-pm-foot .ttm-btn.is-secondary {
+                min-height: 45px;
+                font-size: 13.5px;
+                color: var(--tm-muted);
+            }
+            .ttm-pm-foot .ttm-btn.is-secondary:hover {
+                color: var(--tm-text);
             }
 
             /* ---------- زیباسازی غیرمخرب مودال بومی Vue («ویرایش پارت») در تب پارت‌ها ---------- */
@@ -2875,6 +2961,10 @@
                         <span>زنگ ملایم پایان فاز</span>
                         <input type="checkbox" id="ttm-in-sound" ${pr.soundEnabled ? 'checked' : ''} />
                     </label>
+                    <label class="ttm-switch-row">
+                        <span>نمایش پارت‌های در انتظارِ بدون تاریخ در صف امروز</span>
+                        <input type="checkbox" id="ttm-in-dateless" ${pr.showDatelessPending ? 'checked' : ''} />
+                    </label>
 
                     <div class="ttm-sheet-divider"></div>
                     <div class="ttm-group-title">${ICONS.lock}<span>نمایش روی قفل صفحه (در حد امکانات وب)</span></div>
@@ -2968,12 +3058,12 @@
                     ` : ''}
 
                     <div>
-                        <label class="ttm-field-label" for="ttm-pm-title">عنوان پارت</label>
+                        <label class="ttm-field-label" for="ttm-pm-title">عنوان / مبحث</label>
                         <input id="ttm-pm-title" class="ttm-input" type="text" value="${escapeHtml(pm.title)}" placeholder="مثلاً: حسابان — تست فصل 2" data-pm-in="title" />
                     </div>
 
                     <div>
-                        <label class="ttm-field-label" for="ttm-pm-realtime">زمان واقعی مطالعه (دقیقه)</label>
+                        <label class="ttm-field-label" for="ttm-pm-realtime">زمان واقعی (دقیقه)<span class="ttm-req-star">*</span></label>
                         <div class="ttm-pm-stepper">
                             <button type="button" class="ttm-step-btn ttm-num" data-pm-act="step-time" data-delta="-5">-5</button>
                             <input id="ttm-pm-realtime" class="ttm-input ttm-pm-time-in" type="number" inputmode="numeric" min="0" max="600" value="${pm.realTime}" data-pm-in="realTime" />
@@ -2983,7 +3073,16 @@
 
                     ${!pm.isNonStudy ? `
                         <div>
-                            <span class="ttm-field-label">تست‌ها (اختیاری)</span>
+                            <label class="ttm-field-label" for="ttm-pm-desc">تعداد سوالات تشریحی</label>
+                            <div class="ttm-pm-stepper">
+                                <button type="button" class="ttm-step-btn ttm-num" data-pm-act="step-desc" data-delta="-1">-1</button>
+                                <input id="ttm-pm-desc" class="ttm-input ttm-pm-time-in" type="number" inputmode="numeric" min="0" max="999" value="${pm.descriptiveCount}" data-pm-in="descriptiveCount" />
+                                <button type="button" class="ttm-step-btn ttm-num" data-pm-act="step-desc" data-delta="1">+1</button>
+                            </div>
+                        </div>
+
+                        <div>
+                            <span class="ttm-field-label">عملکرد تستی</span>
                             <div class="ttm-tests-grid">
                                 <div class="ttm-test-box is-ok">
                                     <label for="ttm-pm-c">درست</label>
@@ -3006,23 +3105,16 @@
                     ` : ''}
 
                     <div>
-                        <label class="ttm-field-label" for="ttm-pm-note">یادداشت</label>
+                        <label class="ttm-field-label" for="ttm-pm-note">یادداشت کوتاه</label>
                         <textarea id="ttm-pm-note" class="ttm-textarea" placeholder="نکته‌ها، اشکال‌ها یا مبحث باقی‌مانده..." data-pm-in="note">${escapeHtml(pm.note)}</textarea>
-                    </div>
-
-                    <div>
-                        <span class="ttm-field-label">وضعیت پارت</span>
-                        <div class="ttm-segmented-2">
-                            <button type="button" class="ttm-seg-btn ${pm.markDone ? 'is-on' : ''}" data-pm-act="set-done" data-val="1">تکمیل‌شده</button>
-                            <button type="button" class="ttm-seg-btn ${!pm.markDone ? 'is-on' : ''}" data-pm-act="set-done" data-val="0">در حال انجام</button>
-                        </div>
                     </div>
 
                     ${pm.error ? `<div class="ttm-error">${escapeHtml(pm.error)}</div>` : ''}
                 </div>
 
                 <footer class="ttm-pm-foot">
-                    <button type="button" class="ttm-btn is-primary" data-pm-act="save-final">${ICONS.check}<span>ذخیره نهایی</span></button>
+                    <button type="button" class="ttm-btn is-primary" data-pm-act="save-complete">${ICONS.check}<span>ذخیره نهایی (تکمیل‌شده)</span></button>
+                    <button type="button" class="ttm-btn is-secondary" data-pm-act="save-pending">ذخیره برای بعد (در انتظار بماند)</button>
                 </footer>
             </div>
         `;
@@ -3036,6 +3128,7 @@
         if (field === 'title') state.partModal.title = el.value;
         else if (field === 'note') state.partModal.note = el.value;
         else if (field === 'realTime') state.partModal.realTime = Math.max(0, Math.min(600, Math.round(Number(toEnDigits(el.value)) || 0)));
+        else if (field === 'descriptiveCount') state.partModal.descriptiveCount = Math.max(0, Math.min(999, Math.round(Number(toEnDigits(el.value)) || 0)));
         else if (field === 'correct' || field === 'wrong' || field === 'unanswered') {
             state.partModal[field] = Math.max(0, Math.min(999, Math.round(Number(toEnDigits(el.value)) || 0)));
             updatePartModalStatsDom();
@@ -3056,25 +3149,32 @@
             state.partModal.realTime = Math.max(0, Math.min(600, (Number(state.partModal.realTime) || 0) + d));
             const inp = document.getElementById('ttm-pm-realtime');
             if (inp) inp.value = String(state.partModal.realTime);
-        } else if (act === 'set-done') {
-            state.partModal.markDone = btn.getAttribute('data-val') === '1';
-            renderPartModal();
-        } else if (act === 'save-final') {
-            const res = savePartModalToStorage(state.partModal);
+        } else if (act === 'step-desc') {
+            const d = Number(btn.getAttribute('data-delta')) || 0;
+            state.partModal.descriptiveCount = Math.max(0, Math.min(999, (Number(state.partModal.descriptiveCount) || 0) + d));
+            const inp = document.getElementById('ttm-pm-desc');
+            if (inp) inp.value = String(state.partModal.descriptiveCount);
+        } else if (act === 'save-complete' || act === 'save-pending') {
+            const markDone = act === 'save-complete';
+            const res = savePartModalToStorage(state.partModal, markDone);
             if (!res.ok) {
                 state.partModal.error = 'ذخیره‌سازی ناموفق بود؛ حافظه مرورگر را بررسی کن.';
                 renderPartModal();
                 return;
             }
             const wasFromFinish = state.partModal.fromFinish;
+            const savedPart = res.part;
             state.partModal = null;
             if (wasFromFinish && state.lastFinishedInfo) {
                 state.lastFinishedInfo.saved = true;
+                if (!markDone && savedPart && savedPart.id !== undefined) {
+                    state.selectedPartId = savedPart.id;
+                }
                 persistSession();
             }
             renderPartModal();
             renderAll();
-            showInlineNotice('پارت با موفقیت ذخیره شد ✓');
+            showInlineNotice(markDone ? 'پارت تکمیل و ذخیره شد ✓' : 'زمان ثبت شد — پارت در صف امروز ماند');
         }
     }
 
@@ -3259,6 +3359,8 @@
 
             const snd = document.getElementById('ttm-in-sound');
             if (snd) state.prefs.soundEnabled = Boolean(snd.checked);
+            const dl = document.getElementById('ttm-in-dateless');
+            if (dl) state.prefs.showDatelessPending = Boolean(dl.checked);
             const wl = document.getElementById('ttm-in-wakelock');
             if (wl) state.prefs.wakeLockEnabled = Boolean(wl.checked);
             const ln = document.getElementById('ttm-in-locknotif');
@@ -3292,6 +3394,8 @@
             renderSettingsSheet();
         } else if (id === 'ttm-in-sound') {
             state.prefs.soundEnabled = Boolean(e.target.checked);
+        } else if (id === 'ttm-in-dateless') {
+            state.prefs.showDatelessPending = Boolean(e.target.checked);
         } else if (id === 'ttm-in-autobreak') {
             state.prefs.autoNextBreak = Boolean(e.target.checked);
         } else if (id === 'ttm-in-wakelock') {
@@ -3338,7 +3442,7 @@
         if (!el || el.nodeType !== 1) return false;
         if (el.getAttribute('role') === 'dialog' || el.getAttribute('aria-modal') === 'true') return true;
         const cls = String(el.className || '');
-        if (/fixed|modal|dialog|overlay/.test(cls)) return true;
+        if (/\b(fixed|modal|dialog|overlay)\b/.test(cls)) return true;
         try {
             const st = window.getComputedStyle(el);
             if (st.position === 'fixed') return true;
