@@ -18,7 +18,7 @@
             font-family: Vazirmatn, Tahoma, system-ui, -apple-system, sans-serif;
             -webkit-tap-highlight-color: transparent;
         }
-        body > div:not(#app) { display: none !important; }
+        body > div:not(#app):not([id^="tilo-"]):not([id^="tltb-"]):not([id^="thb-"]):not([id^="tsync-"]):not([id^="ttm-"]):not([id^="tn"]):not([role="dialog"]):not([role="status"]) { display: none !important; }
 
         /* مخفی‌سازی قطعی قالب گزارش مشاور روی صفحه عادی */
         html body #tilo-print-report,
@@ -324,9 +324,10 @@
     </style>
 
     <!-- استایل اصلی محلی -->
-    <link rel="stylesheet" href="./tilo-ui.css?v=20">
-
-    <!-- فونت و آیکون‌ها به‌صورت غیرمسدودکننده تا لودر از میلی‌ثانیه اول دیده شود -->
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+    <link rel="stylesheet" href="./tilo-ui.css?v=21">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.0.0/Vazirmatn-font-face.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.2/css/all.min.css">
     
     <!-- Tailwind غیرمسدودکننده -->
     <script>
@@ -697,12 +698,18 @@
                 @click="selectTab(tab.id)"
                 :class="navClass(tab.id)"
                 class="relative">
-                <i :class="tab.icon" class="text-base md:w-5 text-center"></i>
-                <span class="text-[11px] md:text-[13px] mt-1 md:mt-0">{{ tab.label }}</span>
+                <span class="tilo-nav-ico" aria-hidden="true">
+                    <svg v-if="tab.id === 'dashboard'" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>
+                    <svg v-else-if="tab.id === 'parts'" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/></svg>
+                    <svg v-else-if="tab.id === 'timer'" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5"/><path d="M9 2h6"/></svg>
+                    <svg v-else-if="tab.id === 'calendar'" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 2v4M16 2v4M3 10h18"/></svg>
+                    <svg v-else width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>
+                </span>
+                <span class="tilo-nav-label">{{ tab.label }}</span>
                 <span v-if="tab.id === 'parts' && pendingParts.length > 0" class="tilo-nav-badge tilo-num">
                     {{ pendingParts.length }}
                 </span>
-                <span v-if="tab.id === 'timer' && timer.active" class="absolute top-1.5 right-3 w-2 h-2 bg-sage rounded-full"></span>
+                <span v-if="tab.id === 'timer' && timer.active" class="tilo-nav-live-dot"></span>
             </button>
 
             <!-- دکمه «بیشتر» برای تب‌های فرعی -->
@@ -711,8 +718,10 @@
                 @click="moreMenuOpen = !moreMenuOpen"
                 :class="navClass('more')"
                 class="relative md:mt-auto">
-                <i class="fas fa-ellipsis-h text-base md:w-5 text-center"></i>
-                <span class="text-[11px] md:text-[13px] mt-1 md:mt-0">بیشتر</span>
+                <span class="tilo-nav-ico" aria-hidden="true">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+                </span>
+                <span class="tilo-nav-label">بیشتر</span>
             </button>
         </nav>
 
@@ -744,33 +753,32 @@
 
             <!-- هدر آرام و خلوت -->
             <header class="tilo-page-header" v-show="!(currentTab === 'timer' && timerFocusMode)">
-                <div>
-                    <h2 class="text-lg md:text-xl font-extrabold text-white">
-                        {{ tabTitle }}
-                    </h2>
-                    <p class="text-slate-400 text-xs mt-0.5">{{ currentDateStr }}</p>
+                <div class="tilo-page-header-meta">
+                    <h2 class="tilo-page-title">{{ tabTitle }}</h2>
+                    <p class="tilo-page-date">{{ currentDateStr }}</p>
                 </div>
 
-                <div class="flex items-center gap-2">
-                    <button type="button" @click="toggleTheme" class="tilo-theme-switch-btn text-xs" :title="settings.theme === 'day' ? 'حالت شب' : 'حالت روز'">
-                        <i :class="settings.theme === 'day' ? 'fas fa-moon' : 'fas fa-sun'"></i>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" @click="toggleTheme" class="tilo-theme-switch-btn" :aria-label="settings.theme === 'day' ? 'حالت شب' : 'حالت روز'" :title="settings.theme === 'day' ? 'حالت شب' : 'حالت روز'">
+                        <svg v-if="settings.theme === 'day'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+                        <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
                     </button>
-                    <button type="button" v-if="currentTab !== 'timer'" @click="currentTab = 'timer'" class="btn-calm bg-primary text-white text-xs py-2 px-3.5">
-                        <i class="fas fa-play"></i> شروع تمرکز
+                    <button type="button" v-if="currentTab !== 'timer' && currentTab !== 'dashboard'" @click="currentTab = 'timer'" class="btn-calm bg-slate-800 text-xs py-2 px-3">
+                        تایمر
                     </button>
                 </div>
             </header>
 
             <!-- ==================== ۱. تب داشبورد و تحلیل ==================== -->
-            <div v-show="currentTab === 'dashboard'" class="space-y-5 max-w-4xl mx-auto">
+            <div v-show="currentTab === 'dashboard'" class="space-y-4 max-w-4xl mx-auto">
 
-                <!-- کارت یکپارچه امروز: پیشرفت هدف + شروع سریع + یک اقدام اصلی -->
+                <!-- کارت یکپارچه امروز: یک CTA اصلی واضح + شروع سریع -->
                 <section class="soft-card tilo-hero-today">
                     <div class="tilo-hero-top">
                         <div class="min-w-0 flex-1">
                             <div class="tilo-today-strip-text">{{ todaySummaryLine }}</div>
                             <p class="tilo-hero-goal">
-                                {{ settings.periodGoal || 'هدف روزانه:' }}
+                                {{ settings.periodGoal || 'هدف امروز:' }}
                                 <span v-if="settings.periodGoal"> · هدف: </span>
                                 <span class="tilo-num">{{ formatMinutes(settings.dailyGoal) }}</span>
                             </p>
@@ -783,20 +791,22 @@
                     </div>
 
                     <div class="tilo-hero-actions">
+                        <button type="button" @click="currentTab = 'timer'" class="btn-calm bg-primary tilo-hero-primary-btn">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.6v12.8c0 .8.9 1.3 1.6.9l10.2-6.4c.6-.4.6-1.4 0-1.8L9.6 4.7C8.9 4.3 8 4.8 8 5.6z"/></svg>
+                            <span>شروع تمرکز</span>
+                        </button>
                         <div class="tilo-quick-group">
                             <button type="button" @click="quickStartMinutes(25)" class="tilo-chip"><span class="tilo-num">25m</span> سریع</button>
                             <button type="button" @click="quickStartMinutes(50)" class="tilo-chip"><span class="tilo-num">50m</span> عمیق</button>
+                            <button type="button" @click="currentTab = 'parts'" class="tilo-chip">+ پارت جدید</button>
                         </div>
-                        <button type="button" @click="currentTab = 'parts'" class="btn-calm bg-primary text-white text-xs py-2 px-4">
-                            + {{ roleLabels.addPartCta }}
-                        </button>
                     </div>
                 </section>
 
-                <!-- نوار استمرار مطالعه (Study Streak) -->
-                <div class="soft-card tilo-streak-card">
+                <!-- نوار استمرار مطالعه (یک ردیف افقی ثابت ۷ تایی) -->
+                <section class="soft-card tilo-streak-card">
                     <div class="tilo-streak-main">
-                        <div>
+                        <div class="min-w-0 flex-1">
                             <div class="tilo-streak-head">
                                 <span class="tilo-streak-count">
                                     <template v-if="studyStreak.current > 0"><span class="tilo-num">{{ studyStreak.current }}</span> روز پشت‌سرهم</template>
@@ -813,111 +823,114 @@
                         </div>
 
                         <div class="tilo-streak-week" aria-label="وضعیت 7 روز اخیر">
-                            <div v-for="d in studyStreak.last7" :key="d.iso" class="tilo-streak-day" :title="d.label + ': ' + d.minutes + ' دقیقه'">
+                            <div v-for="d in studyStreak.last7" :key="d.iso"
+                                class="tilo-streak-day"
+                                :class="{ 'is-active': d.active, 'is-today': d.isToday }"
+                                :title="d.label + ': ' + d.minutes + ' دقیقه'">
                                 <span class="tilo-streak-dot" :class="{ 'is-active': d.active, 'is-today': d.isToday }"></span>
                                 <span class="tilo-streak-dlbl">{{ d.shortDay }}</span>
                             </div>
                         </div>
                     </div>
-                </div>
+                </section>
 
-                <!-- شاخص‌های کلیدی متناسب با نقش -->
-                <div class="grid gap-3 tilo-stat-grid" :class="isStudent ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-2 lg:grid-cols-3'">
-                    <div class="soft-card tilo-stat-card p-4">
-                        <p class="text-slate-400 text-xs">{{ roleLabels.todayTimeLabel }}</p>
-                        <p class="tilo-stat-value text-xl font-bold text-white mt-1.5">{{ formatMinutes(todayStats.totalTime) }}</p>
-                        <p v-if="todayStats.lifeTime > 0" class="text-xs text-slate-400 mt-1">غیردرسی: {{ formatMinutes(todayStats.lifeTime) }}</p>
+                <!-- شاخص‌های کلیدی متناسب با نقش (ضد سرریز در 360px) -->
+                <div class="tilo-stat-grid" :class="isStudent ? 'is-cols-4' : 'is-cols-3'">
+                    <div class="soft-card tilo-stat-card">
+                        <p class="tilo-stat-label">{{ roleLabels.todayTimeLabel }}</p>
+                        <p class="tilo-stat-value tilo-num">{{ formatMinutes(todayStats.totalTime) }}</p>
+                        <p v-if="todayStats.lifeTime > 0" class="tilo-stat-sub">غیردرسی: <span class="tilo-num">{{ formatMinutes(todayStats.lifeTime) }}</span></p>
                     </div>
 
-                    <div class="soft-card tilo-stat-card p-4">
-                        <p class="text-slate-400 text-xs">{{ roleLabels.partsStatusLabel }}</p>
-                        <p class="tilo-stat-value text-xl font-bold text-white mt-1.5">{{ todayCompleted.length }} انجام‌شده</p>
-                        <p class="text-xs text-slate-400 mt-1">{{ pendingParts.length }} مورد در صف</p>
+                    <div class="soft-card tilo-stat-card">
+                        <p class="tilo-stat-label">{{ roleLabels.partsStatusLabel }}</p>
+                        <p class="tilo-stat-value"><span class="tilo-num">{{ todayCompleted.length }}</span> انجام‌شده</p>
+                        <p class="tilo-stat-sub"><span class="tilo-num">{{ pendingParts.length }}</span> مورد در صف</p>
                     </div>
 
-                    <div v-if="isStudent" class="soft-card tilo-stat-card p-4">
-                        <p class="text-slate-400 text-xs">تست و تشریحی امروز</p>
-                        <p class="tilo-stat-value text-xl font-bold text-white mt-1.5">
-                            {{ todayStats.totalTests }} تست
-                            <span v-if="todayStats.descriptive > 0" class="text-xs font-normal text-slate-400">· {{ todayStats.descriptive }} تشریحی</span>
+                    <div v-if="isStudent" class="soft-card tilo-stat-card">
+                        <p class="tilo-stat-label">تست و تشریحی</p>
+                        <p class="tilo-stat-value">
+                            <span class="tilo-num">{{ todayStats.totalTests }}</span> تست
+                            <span v-if="todayStats.descriptive > 0" class="text-xs font-normal text-slate-400"> · <span class="tilo-num">{{ todayStats.descriptive }}</span> تشریحی</span>
                         </p>
-                        <p class="text-xs text-slate-400 mt-1">{{ todayStats.correct }} درست · {{ todayStats.wrong }} غلط</p>
+                        <p class="tilo-stat-sub"><span class="tilo-num">{{ todayStats.correct }}</span> درست · <span class="tilo-num">{{ todayStats.wrong }}</span> غلط</p>
                     </div>
 
-                    <div v-if="isStudent" class="soft-card tilo-stat-card p-4">
-                        <p class="text-slate-400 text-xs">درصد خالص امروز</p>
-                        <p class="tilo-stat-value text-xl font-bold text-sage mt-1.5" dir="ltr">{{ todayStats.netScore }}</p>
-                        <p class="text-xs text-slate-400 mt-1">دقت: {{ todayStats.accuracy }}</p>
+                    <div v-if="isStudent" class="soft-card tilo-stat-card">
+                        <p class="tilo-stat-label">درصد خالص امروز</p>
+                        <p class="tilo-stat-value is-accent tilo-num">{{ todayStats.netScore }}</p>
+                        <p class="tilo-stat-sub">دقت: <span class="tilo-num">{{ todayStats.accuracy }}</span></p>
                     </div>
 
-                    <div v-if="isUniversity" class="soft-card tilo-stat-card p-4">
-                        <p class="text-slate-400 text-xs">تمرین و کوییز امروز</p>
-                        <p class="tilo-stat-value text-xl font-bold text-white mt-1.5">{{ todayStats.totalTests + todayStats.descriptive }} مورد</p>
-                        <p class="text-xs text-slate-400 mt-1">ثبت‌شده در پارت‌ها</p>
+                    <div v-if="isUniversity" class="soft-card tilo-stat-card">
+                        <p class="tilo-stat-label">تمرین و کوییز</p>
+                        <p class="tilo-stat-value"><span class="tilo-num">{{ todayStats.totalTests + todayStats.descriptive }}</span> مورد</p>
+                        <p class="tilo-stat-sub">ثبت‌شده در پارت‌ها</p>
                     </div>
 
-                    <div v-if="isWorkOrPersonal" class="soft-card tilo-stat-card p-4">
-                        <p class="text-slate-400 text-xs">سهم از هدف روزانه</p>
-                        <p class="tilo-stat-value text-xl font-bold text-sage mt-1.5">{{ todayStats.goalProgress }}٪</p>
-                        <p class="text-xs text-slate-400 mt-1">هدف: {{ formatMinutes(settings.dailyGoal) }}</p>
+                    <div v-if="isWorkOrPersonal" class="soft-card tilo-stat-card">
+                        <p class="tilo-stat-label">سهم از هدف</p>
+                        <p class="tilo-stat-value is-accent tilo-num">{{ todayStats.goalProgress }}%</p>
+                        <p class="tilo-stat-sub">هدف: <span class="tilo-num">{{ formatMinutes(settings.dailyGoal) }}</span></p>
                     </div>
                 </div>
 
                 <!-- صف امروز + تکمیل‌شده‌ها -->
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    <div class="soft-card p-5">
-                        <div class="flex justify-between items-center mb-3.5">
-                            <h3 class="font-bold text-white text-sm">{{ roleLabels.queueTitle }} ({{ pendingParts.length }})</h3>
+                    <div class="soft-card tilo-card-pad">
+                        <div class="tilo-section-head mb-3">
+                            <h3 class="tilo-section-title">{{ roleLabels.queueTitle }} (<span class="tilo-num">{{ pendingParts.length }}</span>)</h3>
                             <button type="button" @click="currentTab = 'parts'" class="tilo-link-btn">+ افزودن</button>
                         </div>
 
                         <div v-if="pendingParts.length === 0" class="tilo-empty-box">
-                            <p class="text-slate-400 text-xs">{{ roleLabels.emptyQueueText }}</p>
-                            <button type="button" @click="currentTab = 'parts'" class="btn-calm bg-primary text-white text-xs mt-3 py-2 px-4">
+                            <p class="text-slate-400 text-xs m-0">{{ roleLabels.emptyQueueText }}</p>
+                            <button type="button" @click="currentTab = 'parts'" class="btn-calm bg-slate-800 text-xs mt-3 py-2 px-4">
                                 + {{ roleLabels.addPartCta }}
                             </button>
                         </div>
 
-                        <div v-else class="space-y-2.5 max-h-64 overflow-y-auto">
+                        <div v-else class="space-y-2 max-h-64 overflow-y-auto tilo-scroll-list">
                             <div v-for="part in pendingParts" :key="part.id" class="tilo-list-row">
                                 <div class="min-w-0 flex-1">
                                     <div class="flex flex-wrap gap-1 mb-1">
                                         <span v-for="sub in part.subjects" :key="sub" class="tilo-tag">{{ sub }}</span>
                                     </div>
-                                    <p class="text-sm font-bold text-white truncate">{{ part.topic }}</p>
-                                    <p class="text-xs text-slate-400 mt-0.5">{{ part.plannedTime }} دقیقه</p>
+                                    <p class="tilo-row-title">{{ part.topic }}</p>
+                                    <p class="tilo-row-sub"><span class="tilo-num">{{ part.plannedTime }}</span> دقیقه</p>
                                 </div>
-                                <button type="button" @click="selectPartAndGoToTimer(part)" class="btn-calm bg-primary text-white text-xs py-2 px-3 shrink-0">
+                                <button type="button" @click="selectPartAndGoToTimer(part)" class="btn-calm bg-primary text-xs py-2 px-3 shrink-0">
                                     شروع
                                 </button>
                             </div>
                         </div>
                     </div>
 
-                    <div class="soft-card p-5">
-                        <div class="flex justify-between items-center mb-3.5">
-                            <h3 class="font-bold text-white text-sm">انجام‌شده‌های امروز ({{ todayCompleted.length }})</h3>
+                    <div class="soft-card tilo-card-pad">
+                        <div class="tilo-section-head mb-3">
+                            <h3 class="tilo-section-title">انجام‌شده‌های امروز (<span class="tilo-num">{{ todayCompleted.length }}</span>)</h3>
                             <button type="button" @click="currentTab = 'parts'" class="tilo-link-btn">آرشیو</button>
                         </div>
 
                         <div v-if="todayCompleted.length === 0" class="tilo-empty-box">
-                            <p class="text-slate-400 text-xs">هنوز موردی برای امروز تکمیل نشده است.</p>
-                            <button type="button" @click="quickStartMinutes(25)" class="btn-calm bg-slate-800 text-slate-200 text-xs mt-3 py-2 px-4">
-                                شروع یک پارت ۲۵ دقیقه‌ای
+                            <p class="text-slate-400 text-xs m-0">هنوز موردی برای امروز تکمیل نشده است.</p>
+                            <button type="button" @click="quickStartMinutes(25)" class="btn-calm bg-slate-800 text-xs mt-3 py-2 px-4">
+                                شروع پارت <span class="tilo-num">25m</span>
                             </button>
                         </div>
 
-                        <div v-else class="space-y-2.5 max-h-64 overflow-y-auto">
+                        <div v-else class="space-y-2 max-h-64 overflow-y-auto tilo-scroll-list">
                             <div v-for="item in todayCompleted" :key="item.id" class="tilo-list-row">
                                 <div class="min-w-0 flex-1">
                                     <div class="flex flex-wrap gap-1 mb-1">
                                         <span v-for="s in item.subjects" :key="s" class="tilo-tag">{{ s }}</span>
                                     </div>
-                                    <p class="font-bold text-xs md:text-sm text-white truncate">{{ item.topic }}</p>
+                                    <p class="tilo-row-title">{{ item.topic }}</p>
                                 </div>
-                                <div class="flex items-center gap-2 shrink-0">
-                                    <span class="text-xs font-bold text-sage">{{ item.realTime }} دقیقه</span>
-                                    <button type="button" @click="openPartDetail(item)" class="text-slate-400 hover:text-white p-1" title="جزئیات">
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <span class="text-xs font-bold text-sage tilo-num">{{ item.realTime }}m</span>
+                                    <button type="button" @click="openPartDetail(item)" class="tilo-icon-action" aria-label="جزئیات" title="جزئیات">
                                         <i class="fas fa-info-circle"></i>
                                     </button>
                                 </div>
@@ -948,7 +961,7 @@
 
                     <div class="tilo-an-kpi-grid">
                         <div class="tilo-an-kpi">
-                            <span class="tilo-an-kpi-lbl">جمع ۷ روز اخیر</span>
+                            <span class="tilo-an-kpi-lbl">جمع <span class="tilo-num">7</span> روز اخیر</span>
                             <strong class="tilo-an-kpi-val">{{ formatMinutes(weeklyTotalMinutes) }}</strong>
                             <span class="tilo-an-kpi-sub">میانگین بازه: {{ formatMinutes(analyticsSummary.avgMinutes) }}</span>
                         </div>
@@ -991,7 +1004,7 @@
                                     'is-min': day.isMin
                                 }"
                                 :title="day.fullLabel + ' — ' + day.minutes + ' دقیقه'">
-                                <span class="tilo-trend-val">{{ day.minutes > 0 ? day.minutes : '۰' }}</span>
+                                <span class="tilo-trend-val">{{ day.minutes > 0 ? day.minutes : '0' }}</span>
                                 <div class="tilo-trend-track">
                                     <div class="tilo-trend-fill"
                                         :style="{ height: day.barPercent + '%' }"
@@ -1147,8 +1160,8 @@
                 <div class="soft-card p-4">
                     <button type="button" @click="showReviewBox = !showReviewBox" class="w-full flex justify-between items-center text-right">
                         <div>
-                            <span class="text-sm font-bold text-white block">بازبینی کوتاه پایان روز (۳ خط)</span>
-                            <span class="text-xs text-slate-400">اختیاری · فقط ۲ دقیقه برای بستن ذهن در شب</span>
+                            <span class="text-sm font-bold text-white block">بازبینی کوتاه پایان روز</span>
+                            <span class="text-xs text-slate-400">۳ خط کوتاه برای بستن ذهن در شب</span>
                         </div>
                         <i :class="showReviewBox ? 'fas fa-chevron-up' : 'fas fa-chevron-down'" class="text-slate-400 text-xs"></i>
                     </button>
@@ -2685,12 +2698,13 @@
 
                             const best = Math.max(Number(settings.value.bestStreak) || 0, historyBest, current);
 
+                            const faDayLetters = ['ی', 'د', 'س', 'چ', 'پ', 'ج', 'ش'];
                             const last7 = [];
                             for (let i = 6; i >= 0; i--) {
                                 const iso = shiftISO(todayISO, -i);
                                 const dt = new Date(Date.UTC(...iso.split('-').map((v, idx) => idx === 1 ? Number(v) - 1 : Number(v)), 12, 0, 0));
-                                const label = new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'short' }).format(dt);
-                                const shortDay = new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'narrow' }).format(dt);
+                                const label = toEnDigits(new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'short' }).format(dt));
+                                const shortDay = faDayLetters[dt.getUTCDay()] || '·';
                                 last7.push({ iso, label, shortDay, minutes: byDate[iso] || 0, active: activeSet.has(iso), isToday: iso === todayISO });
                             }
 
@@ -2721,10 +2735,11 @@
                             for (let i = range - 1; i >= 0; i--) {
                                 const iso = shiftISO(todayISO, -i);
                                 const dt = new Date(Date.UTC(...iso.split('-').map((v, idx) => idx === 1 ? Number(v) - 1 : Number(v)), 12, 0, 0));
+                                const chartShortDays = ['یک', 'دو', 'سه', 'چه', 'پنج', 'جم', 'شن'];
                                 const label = range <= 7
-                                    ? new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'short' }).format(dt)
-                                    : new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', day: 'numeric' }).format(dt);
-                                const fullLabel = new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long' }).format(dt);
+                                    ? (chartShortDays[dt.getUTCDay()] || '')
+                                    : toEnDigits(new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', day: 'numeric' }).format(dt));
+                                const fullLabel = toEnDigits(new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long' }).format(dt));
 
                                 let minutes = 0, partsCount = 0, tests = 0, correct = 0, wrong = 0, descriptive = 0;
                                 parts.value.forEach(p => {
@@ -2843,9 +2858,9 @@
 
                         const buildDayReport = (iso) => {
                             const dt = new Date(Date.UTC(...iso.split('-').map((v, idx) => idx === 1 ? Number(v) - 1 : Number(v)), 12, 0, 0));
-                            const fullLabel = new Intl.DateTimeFormat('fa-IR', {
+                            const fullLabel = toEnDigits(new Intl.DateTimeFormat('fa-IR', {
                                 timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
-                            }).format(dt);
+                            }).format(dt));
 
                             const dayParts = parts.value
                                 .filter(p => isCountableStudyPart(p) && p.dateISO === iso)
@@ -4006,8 +4021,7 @@
     <script src="./tilo-guide.js?v=2"></script>
     <script src="./tilo-sync.js?v=4"></script>
     <script src="./tilo-timer.js?v=4"></script>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.0.0/Vazirmatn-font-face.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.2/css/all.min.css">
+
     <script>
         (function () {
             function openMartell() {
