@@ -1,12 +1,11 @@
 /**
- * tilo | ماژول «برنامه / تایم‌بلاک» — نسخه v64 (Google-Calendar Smoothness + Compact Frosted Glass)
+ * tilo | ماژول «برنامه / تایم‌بلاک» — نسخه v65 (Soft Matte Glass + Habits + Glow + Zero-Lag)
  * ---------------------------------------------------------------
  * - کلید داده بدون تغییر: localStorage → tilo_martell_planner
- * - منطقه زمانی مرجع: Asia/Tehran | شروع هفته: شنبه | RTL فارسی | موبایل‌اول + دسکتاپ
- * - ساختار بلاک‌ها حفظ شده: id/date/title/note/category/color/start/end/done/domino/isDomino + فیلدهای اضافه
- * - API: window.tiloMartellPlanner و window.tiloMartell (open/close/toggle/…)
- * - رندر تفکیک‌شده بدون بازسازی کل DOM (حذف لگ)، کارت‌های شیشه‌ای جمع‌وجور، رفع کامل هم‌پوشانی محور ساعتی
- * - اعداد نمایشی (ساعت/دقیقه/تاریخ عددی/شمارنده‌ها) انگلیسی؛ IIFE خالص؛ گارد بارگذاری تکراری
+ * - تنظیمات ظاهری جداگانه: localStorage → tilo_martell_ui_prefs (سوییچ هاله رنگی ملایم)
+ * - اتصال مستقیم به ماژول عادت‌ها (window.tiloHabits.open) + پنل سبک جایگزین سازگار با tilo_habits_v1
+ * - رندر جراحی‌شده بدون بازسازی اضافی DOM، انیمیشن آرام تیک (220ms بدون bounce)، پس‌زمینه آرام سبز/زیتونی
+ * - منطقه زمانی مرجع: Asia/Tehran | شروع هفته: شنبه | RTL فارسی | اعداد ساعت انگلیسی (0-9)
  */
 (function () {
     'use strict';
@@ -21,6 +20,8 @@
     const STORAGE_KEY = 'tilo_martell_planner';
     const BACKUP_KEY = 'tilo_martell_planner_ai_backup';
     const CUSTOM_COLORS_KEY = 'tilo_martell_custom_colors';
+    const UI_PREFS_KEY = 'tilo_martell_ui_prefs';
+    const HABITS_KEY = 'tilo_habits_v1';
     const TILO_PARTS_KEY = 'sp_pro_parts';
     const TILO_NOTES_KEY = 'tilo_notes';
     const SCHEMA_VERSION = 2;
@@ -75,6 +76,7 @@
     };
 
     const TOOLS = [
+        { id: 'habits', icon: '🌿', label: 'عادت‌ها و کارهای روزانه', sub: 'پیگیری عادت‌ها و تودوی جدا از زمان‌بندی' },
         { id: 'paste', icon: '📋', label: 'پیست برنامه از متن', sub: 'چسباندن برنامه متنی با پیش‌نمایش' },
         { id: 'copy', icon: '📅', label: 'کپی روز به روز دیگر', sub: 'افزودن یا جایگزینی در مقصد' },
         { id: 'shift', icon: '⏱', label: 'تأخیر / جلو انداختن', sub: 'جابه‌جایی گروهی بلاک‌های زمان‌دار روز' },
@@ -359,6 +361,168 @@
         return false;
     }
 
+    /* ==================== تنظیمات ظاهر (جدا از tilo_martell_planner) ==================== */
+
+    function loadUiPrefs() {
+        try {
+            const raw = localStorage.getItem(UI_PREFS_KEY);
+            const parsed = raw ? JSON.parse(raw) : {};
+            return {
+                blockGlow: parsed.blockGlow !== false
+            };
+        } catch (_) {
+            return { blockGlow: true };
+        }
+    }
+
+    function saveUiPrefs(prefs) {
+        try { localStorage.setItem(UI_PREFS_KEY, JSON.stringify(prefs)); } catch (_) {}
+    }
+
+    function applyGlowStateToRoot() {
+        const root = document.getElementById('tltb-root');
+        if (root) root.setAttribute('data-glow', ui.prefs.blockGlow ? '1' : '0');
+    }
+
+    /* ==================== پل ماژول عادت‌ها (tilo-habits.js) + پنل سبک جایگزین ==================== */
+
+    function hasExternalHabits() {
+        try {
+            return Boolean(window.tiloHabits && typeof window.tiloHabits.open === 'function');
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function loadFallbackHabitsStore() {
+        try {
+            const raw = localStorage.getItem(HABITS_KEY);
+            const parsed = raw ? JSON.parse(raw) : {};
+            const obj = (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+            return {
+                ...obj,
+                version: Number(obj.version) || 2,
+                updatedAt: Number(obj.updatedAt) || Date.now(),
+                habits: Array.isArray(obj.habits) ? obj.habits : [],
+                dailies: Array.isArray(obj.dailies) ? obj.dailies : [],
+                todos: Array.isArray(obj.todos) ? obj.todos : []
+            };
+        } catch (_) {
+            return { version: 2, updatedAt: Date.now(), habits: [], dailies: [], todos: [] };
+        }
+    }
+
+    function saveFallbackHabitsStore(store) {
+        try {
+            store.updatedAt = Date.now();
+            const serialized = JSON.stringify(store);
+            localStorage.setItem(HABITS_KEY, serialized);
+            try { window.dispatchEvent(new StorageEvent('storage', { key: HABITS_KEY, newValue: serialized })); } catch (_) {}
+        } catch (_) {}
+    }
+
+    function isFallbackHabitDoneToday(h, todayISO) {
+        if (!h) return false;
+        if (h.logs && h.logs[todayISO] && h.logs[todayISO].status && h.logs[todayISO].status !== 'skip') return true;
+        if (h.doneDates && h.doneDates[todayISO]) return true;
+        if (h.lastDate === todayISO && Number(h.countToday) > 0) return true;
+        return false;
+    }
+
+    function toggleFallbackHabit(habitId) {
+        const todayISO = getTehranTodayISO();
+        const store = loadFallbackHabitsStore();
+        const item = store.habits.find(h => h && String(h.id) === String(habitId));
+        if (!item) return;
+        item.logs = (item.logs && typeof item.logs === 'object') ? item.logs : {};
+        item.doneDates = (item.doneDates && typeof item.doneDates === 'object') ? item.doneDates : {};
+        const wasDone = isFallbackHabitDoneToday(item, todayISO);
+        if (wasDone) {
+            delete item.logs[todayISO];
+            delete item.doneDates[todayISO];
+            if (item.lastDate === todayISO) item.countToday = 0;
+        } else {
+            item.logs[todayISO] = { status: 'full', note: '', reason: '', at: Date.now() };
+            item.doneDates[todayISO] = true;
+            item.lastDate = todayISO;
+            item.countToday = Math.max(1, Number(item.countToday) || 0);
+            try { if (navigator.vibrate) navigator.vibrate(14); } catch (_) {}
+        }
+        saveFallbackHabitsStore(store);
+    }
+
+    function addFallbackHabitOrTodo(title, kind) {
+        const clean = String(title || '').trim();
+        if (!clean) return false;
+        const todayISO = getTehranTodayISO();
+        const store = loadFallbackHabitsStore();
+        if (kind === 'todo') {
+            store.todos.unshift({
+                id: generateId('td'),
+                title: clean,
+                dueDate: todayISO,
+                done: false,
+                doneAt: null,
+                createdAt: Date.now()
+            });
+        } else {
+            store.habits.unshift({
+                id: generateId('hb'),
+                title: clean,
+                note: '',
+                identity: '',
+                category: 'routine',
+                icon: '🌱',
+                cueTime: '',
+                days: [0, 1, 2, 3, 4, 5, 6],
+                durationMins: 0,
+                status: 'active',
+                startDate: todayISO,
+                logs: {},
+                doneDates: {},
+                createdAt: Date.now()
+            });
+        }
+        saveFallbackHabitsStore(store);
+        showToast(kind === 'todo' ? 'تودوی روزانه اضافه شد ✓' : 'عادت جدید اضافه شد ✓');
+        return true;
+    }
+
+    function toggleFallbackTodo(todoId) {
+        const store = loadFallbackHabitsStore();
+        const item = store.todos.find(t => t && String(t.id) === String(todoId));
+        if (!item) return;
+        item.done = !item.done;
+        item.doneAt = item.done ? Date.now() : null;
+        if (item.done) {
+            try { if (navigator.vibrate) navigator.vibrate(14); } catch (_) {}
+        }
+        saveFallbackHabitsStore(store);
+    }
+
+    function deleteFallbackHabitItem(kind, itemId) {
+        const store = loadFallbackHabitsStore();
+        if (kind === 'todo') store.todos = store.todos.filter(t => t && String(t.id) !== String(itemId));
+        else store.habits = store.habits.filter(h => h && String(h.id) !== String(itemId));
+        saveFallbackHabitsStore(store);
+        showToast('حذف شد');
+    }
+
+    function openHabitsPanel() {
+        ui.drawerOpen = false;
+        render('drawer');
+        if (hasExternalHabits()) {
+            try {
+                window.tiloHabits.open('habits');
+                return;
+            } catch (err) {
+                console.warn('tilo-martell: tiloHabits.open failed, using fallback panel', err);
+            }
+        }
+        ui.sheet = 'habits';
+        render('sheet');
+    }
+
     /* ==================== قفل اسکرول صفحه (فقط هنگام باز بودن پنل) ==================== */
 
     const scrollLock = { locked: false, y: 0, mainTop: 0, prev: null };
@@ -495,6 +659,21 @@
         } catch (_) {}
     }
 
+    let isSavingSelf = false;
+    let plannedDatesCache = { stamp: -1, set: new Set() };
+
+    function getPlannedDatesSet() {
+        const stamp = Number(ui.store && ui.store.updatedAt) || 0;
+        if (plannedDatesCache.stamp === stamp) return plannedDatesCache.set;
+        const set = new Set();
+        const blocks = (ui.store && Array.isArray(ui.store.blocks)) ? ui.store.blocks : [];
+        for (let i = 0; i < blocks.length; i++) {
+            if (blocks[i] && blocks[i].date) set.add(blocks[i].date);
+        }
+        plannedDatesCache = { stamp, set };
+        return set;
+    }
+
     function saveStore(store, options) {
         try {
             if (options && options.backup) createAutoBackup();
@@ -502,12 +681,16 @@
             normalized.updatedAt = Date.now();
             const serialized = JSON.stringify(normalized);
             localStorage.setItem(STORAGE_KEY, serialized);
+            plannedDatesCache.stamp = -1;
+            isSavingSelf = true;
             try {
                 window.dispatchEvent(new CustomEvent('tilo:planner-updated', { detail: normalized }));
                 window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEY, newValue: serialized }));
             } catch (_) {}
+            isSavingSelf = false;
             return normalized;
         } catch (err) {
+            isSavingSelf = false;
             console.warn('tilo-martell: saveStore failed', err);
             return store;
         }
@@ -563,13 +746,19 @@
         open: false,
         shellMounted: false,
         store: loadStore(),
+        prefs: loadUiPrefs(),
         customColors: loadCustomColors(),
         selectedDate: getTehranTodayISO(),
         weekStartISO: getSaturdayOfWeekISO(getTehranTodayISO()),
         monthAnchor: getTehranTodayISO(),
         viewMode: 'list',          // 'list' | 'hour' | 'month'
         drawerOpen: false,
-        sheet: null,               // 'edit' | 'paste' | 'copy' | 'shift' | 'energy' | 'review' | 'share' | 'backup'
+        sheet: null,               // 'edit' | 'habits' | 'paste' | 'copy' | 'shift' | 'energy' | 'review' | 'share' | 'backup'
+        habitsTab: 'habits',       // 'habits' | 'todos'
+        habitsDraft: '',
+        _sigHead: '',
+        _sigView: '',
+        _sigTop: '',
         sheetBlockId: null,
         openCardMenuId: null,
         expandedNotes: {},
@@ -824,7 +1013,7 @@
 
     function toggleBlockDone(blockId) {
         const blk = ui.store.blocks.find(b => b.id === blockId);
-        if (!blk) return;
+        if (!blk) return null;
         blk.done = !blk.done;
         ui.store = saveStore(ui.store);
         if (blk.done) {
@@ -833,6 +1022,7 @@
         } else {
             showToast('از حالت تکمیل خارج شد');
         }
+        return blk.done;
     }
 
     function toggleBlockDomino(blockId) {
@@ -1498,18 +1688,18 @@
                 --tl-warning: var(--t-warning, #f2c97d);
                 --tl-now: #f28b82;
                 --tl-ease: cubic-bezier(0.22, 1, 0.36, 1);
-                --tl-glass-surface: rgba(255, 255, 255, 0.055);
-                --tl-glass-rim: rgba(255, 255, 255, 0.16);
-                --tl-glass-top: rgba(255, 255, 255, 0.22);
+                --tl-glass-surface: rgba(26, 39, 33, 0.62);
+                --tl-glass-rim: rgba(206, 232, 218, 0.15);
+                --tl-glass-top: rgba(255, 255, 255, 0.14);
                 --tl-glass-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
-                --tl-glass-blur: 8px;
-                --tl-ambient-a: rgba(16, 185, 129, 0.13);
-                --tl-ambient-b: rgba(56, 189, 248, 0.10);
+                --tl-glass-blur: 10px;
+                --tl-ambient-a: rgba(45, 148, 104, 0.15);
+                --tl-ambient-b: rgba(114, 140, 92, 0.12);
             }
             body.tilo-theme-day #tltb-root {
-                --tl-bg: var(--t-bg, #f2f5f2);
-                --tl-card: var(--t-card, #ffffff);
-                --tl-inset: var(--t-inset, #e8eeea);
+                --tl-bg: var(--t-bg, #eff2ec);
+                --tl-card: var(--t-card, #fcfdf9);
+                --tl-inset: var(--t-inset, #e6ece5);
                 --tl-text: var(--t-text, #16241d);
                 --tl-muted: var(--t-muted, #51665b);
                 --tl-border: var(--t-border, rgba(22, 36, 29, 0.11));
@@ -1518,12 +1708,12 @@
                 --tl-accent-solid: var(--t-accent-solid, #1d6b4c);
                 --tl-accent-soft: var(--t-accent-soft, rgba(29, 107, 76, 0.11));
                 --tl-now: #d93025;
-                --tl-glass-surface: rgba(255, 255, 255, 0.64);
+                --tl-glass-surface: rgba(253, 254, 250, 0.68);
                 --tl-glass-rim: rgba(255, 255, 255, 0.88);
                 --tl-glass-top: rgba(255, 255, 255, 0.96);
-                --tl-glass-shadow: 0 4px 14px rgba(18, 36, 26, 0.06);
-                --tl-ambient-a: rgba(16, 185, 129, 0.11);
-                --tl-ambient-b: rgba(99, 102, 241, 0.08);
+                --tl-glass-shadow: 0 4px 14px rgba(20, 38, 28, 0.06);
+                --tl-ambient-a: rgba(42, 134, 94, 0.12);
+                --tl-ambient-b: rgba(126, 148, 96, 0.10);
             }
 
             /* ---------- لانچر و پنهان‌سازی هنگام باز بودن ---------- */
@@ -1863,33 +2053,45 @@
                 position: relative;
                 display: flex;
                 flex-direction: column;
-                margin-bottom: 7px;
-                border-radius: 15px;
+                margin-bottom: 8px;
+                border-radius: 16px;
                 background: var(--tl-glass-surface);
                 border: 1px solid var(--tl-glass-rim);
                 color: var(--tl-text);
                 overflow: hidden;
                 contain: layout style paint;
                 box-shadow: inset 0 1px 0 var(--tl-glass-top), var(--tl-glass-shadow);
-                backdrop-filter: blur(var(--tl-glass-blur));
-                -webkit-backdrop-filter: blur(var(--tl-glass-blur));
-                transition: transform 0.14s var(--tl-ease), opacity 0.16s ease, border-color 0.16s ease;
+                backdrop-filter: blur(var(--tl-glass-blur)) saturate(112%);
+                -webkit-backdrop-filter: blur(var(--tl-glass-blur)) saturate(112%);
+                transition: transform 0.16s var(--tl-ease), opacity 0.2s var(--tl-ease), box-shadow 0.22s var(--tl-ease);
             }
             .tl-card[data-tone] {
                 background: linear-gradient(
                     135deg,
-                    color-mix(in srgb, var(--tone) 20%, var(--tl-glass-surface)) 0%,
-                    color-mix(in srgb, var(--tone) 8%, var(--tl-glass-surface)) 100%
+                    color-mix(in srgb, var(--tone) 26%, var(--tl-glass-surface)) 0%,
+                    color-mix(in srgb, var(--tone) 11%, var(--tl-glass-surface)) 100%
                 );
-                border-color: color-mix(in srgb, var(--tone) 34%, var(--tl-glass-rim));
+                border-color: color-mix(in srgb, var(--tone) 42%, var(--tl-glass-rim));
             }
             body.tilo-theme-day .tl-card[data-tone] {
                 background: linear-gradient(
                     135deg,
-                    color-mix(in srgb, var(--tone) 14%, rgba(255, 255, 255, 0.72)) 0%,
-                    color-mix(in srgb, var(--tone) 5%, rgba(255, 255, 255, 0.62)) 100%
+                    color-mix(in srgb, var(--tone) 19%, rgba(255, 255, 255, 0.78)) 0%,
+                    color-mix(in srgb, var(--tone) 8%, rgba(255, 255, 255, 0.68)) 100%
                 );
-                border-color: color-mix(in srgb, var(--tone) 30%, rgba(255, 255, 255, 0.92));
+                border-color: color-mix(in srgb, var(--tone) 36%, rgba(255, 255, 255, 0.94));
+            }
+            #tltb-root[data-glow="1"] .tl-card[data-tone]:not(.is-done) {
+                box-shadow:
+                    inset 0 1px 0 var(--tl-glass-top),
+                    0 5px 18px -4px var(--tone-glow, rgba(16, 185, 129, 0.28)),
+                    0 0 0 1px var(--tone-border, var(--tl-border));
+            }
+            body.tilo-theme-day #tltb-root[data-glow="1"] .tl-card[data-tone]:not(.is-done) {
+                box-shadow:
+                    inset 0 1px 0 var(--tl-glass-top),
+                    0 6px 16px -5px var(--tone-glow, rgba(16, 185, 129, 0.22)),
+                    var(--tl-glass-shadow);
             }
             @supports not (background: color-mix(in srgb, red 10%, blue)) {
                 .tl-card[data-tone] {
@@ -1920,28 +2122,73 @@
                 padding: 8px 11px 8px 9px;
             }
             .tl-check {
+                position: relative;
                 flex: none;
-                width: 28px;
-                height: 28px;
-                border-radius: 50%;
-                border: 2px solid var(--tone, var(--tl-accent));
-                background: rgba(255, 255, 255, 0.08);
+                width: 44px;
+                height: 44px;
+                margin: -6px -4px -6px -6px;
+                border: none;
+                background: transparent;
                 color: transparent;
                 cursor: pointer;
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
+                padding: 0;
+                touch-action: manipulation;
+            }
+            .tl-check-dot {
+                position: relative;
+                width: 27px;
+                height: 27px;
+                border-radius: 50%;
+                border: 2px solid var(--tone, var(--tl-accent));
+                background: rgba(255, 255, 255, 0.08);
+                color: transparent;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
                 font-size: 13px;
                 font-weight: 900;
-                padding: 0;
                 line-height: 1;
-                touch-action: manipulation;
-                transition: transform 0.14s var(--tl-ease), background-color 0.16s ease;
+                transition: transform 0.18s var(--tl-ease), background-color 0.2s var(--tl-ease), color 0.18s ease;
             }
-            .tl-check:active { transform: scale(0.88); }
-            .tl-card.is-done .tl-check {
+            .tl-check:active .tl-check-dot { transform: scale(0.90); }
+            .tl-card.is-done .tl-check-dot {
                 background: var(--tone, var(--tl-accent));
                 color: var(--tone-fg, #ffffff);
+            }
+            .tl-check-dot::after {
+                content: '';
+                position: absolute;
+                inset: -3px;
+                border-radius: 50%;
+                border: 2px solid var(--tone, var(--tl-accent));
+                opacity: 0;
+                pointer-events: none;
+            }
+            .tl-check.is-just-done .tl-check-dot {
+                animation: tl-check-settle 0.22s var(--tl-ease);
+            }
+            .tl-check.is-just-done .tl-check-dot::after {
+                animation: tl-check-ring 0.26s ease-out;
+            }
+            .tl-empty-cta {
+                margin-top: 14px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                min-height: 44px;
+                padding: 0 20px;
+                border: none;
+                border-radius: 13px;
+                background: var(--tl-accent-solid);
+                color: var(--tl-on-accent);
+                font-family: var(--tl-font);
+                font-size: 13px;
+                font-weight: 800;
+                cursor: pointer;
+                touch-action: manipulation;
             }
             .tl-card-main {
                 flex: 1;
@@ -2188,9 +2435,13 @@
                 transition: transform 0.12s var(--tl-ease), opacity 0.15s ease;
             }
             .tl-hr-event:active { transform: scale(0.99); }
+            #tltb-root[data-glow="1"] .tl-hr-event:not(.is-done) {
+                box-shadow: 0 4px 15px -3px var(--ev-glow, rgba(16, 185, 129, 0.34)), 0 2px 6px rgba(0, 0, 0, 0.16);
+            }
             .tl-hr-event.is-done { opacity: 0.52; }
             .tl-hr-event.is-done .tl-hr-title { text-decoration: line-through; }
             .tl-hr-event.is-domino { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.72), 0 3px 10px rgba(0, 0, 0, 0.22); }
+            .tl-hr-checkbox.is-just-done { animation: tl-check-settle 0.22s var(--tl-ease); }
             .tl-hr-accent {
                 width: 4px;
                 flex: none;
@@ -2280,7 +2531,7 @@
                 right: 0;
                 height: 2px;
                 background: var(--tl-now);
-                z-index: 6;
+                z-index: 8;
                 pointer-events: none;
             }
             .tl-hr-now-dot {
@@ -2364,34 +2615,140 @@
             .tl-month-dots i { display: block; width: 5px; height: 5px; border-radius: 50%; }
             .tl-month-cell.is-selected .tl-month-dots i { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55); }
 
-            /* ---------- CTA پایین ---------- */
+            /* ---------- نوار پایین ثابت (افزودن بلاک + دکمه واضح عادت‌ها) ---------- */
             .tl-cta {
                 flex: none;
                 position: absolute;
                 bottom: 0;
                 left: 0;
                 right: 0;
+                z-index: 12;
+                display: flex;
+                align-items: center;
+                gap: 8px;
                 padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
                 background: linear-gradient(180deg, transparent, var(--tl-bg) 44%);
                 pointer-events: none;
             }
-            .tl-cta button {
+            .tl-cta-primary {
                 pointer-events: auto;
-                width: 100%;
-                height: 48px;
+                flex: 1;
+                min-height: 48px;
                 border: none;
                 border-radius: 15px;
                 background: var(--tl-accent-solid);
                 color: var(--tl-on-accent);
                 font-family: var(--tl-font);
-                font-size: 14.5px;
+                font-size: 14px;
                 font-weight: 800;
                 cursor: pointer;
-                box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+                box-shadow: 0 8px 22px rgba(0, 0, 0, 0.26);
                 touch-action: manipulation;
                 transition: transform 0.14s var(--tl-ease);
             }
-            .tl-cta button:active { transform: scale(0.98); }
+            .tl-cta-habits {
+                pointer-events: auto;
+                flex: none;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 7px;
+                min-height: 48px;
+                padding: 0 15px;
+                border-radius: 15px;
+                border: 1px solid color-mix(in srgb, var(--tl-accent) 34%, var(--tl-border));
+                background: var(--tl-glass-surface);
+                color: var(--tl-text);
+                font-family: var(--tl-font);
+                font-size: 13px;
+                font-weight: 800;
+                cursor: pointer;
+                box-shadow: inset 0 1px 0 var(--tl-glass-top), 0 6px 18px rgba(0, 0, 0, 0.22);
+                backdrop-filter: blur(10px);
+                -webkit-backdrop-filter: blur(10px);
+                touch-action: manipulation;
+                transition: transform 0.14s var(--tl-ease), border-color 0.16s ease;
+            }
+            .tl-cta-habits-dot {
+                width: 8px;
+                height: 8px;
+                border-radius: 3px;
+                background: var(--tl-accent);
+                transform: rotate(45deg);
+                flex: none;
+            }
+            .tl-cta-primary:active, .tl-cta-habits:active { transform: scale(0.97); }
+
+            /* ---------- پنل سبک عادت‌ها (جایگزین در نبود tilo-habits.js) ---------- */
+            .tl-hb-tabs {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 4px;
+                padding: 3px;
+                border-radius: 12px;
+                background: var(--tl-inset);
+                border: 1px solid var(--tl-border);
+            }
+            .tl-hb-tab {
+                min-height: 36px;
+                border: none;
+                border-radius: 9px;
+                background: transparent;
+                color: var(--tl-muted);
+                font-family: var(--tl-font);
+                font-size: 12px;
+                font-weight: 800;
+                cursor: pointer;
+            }
+            .tl-hb-tab.is-on { background: var(--tl-card); color: var(--tl-text); }
+            .tl-hb-add { display: flex; gap: 7px; align-items: center; }
+            .tl-hb-add .tl-input { flex: 1; }
+            .tl-hb-add .tl-btn { flex: none; min-width: 74px; }
+            .tl-hb-list { display: flex; flex-direction: column; gap: 6px; }
+            .tl-hb-row {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                min-height: 46px;
+                padding: 6px 10px;
+                border-radius: 12px;
+                border: 1px solid var(--tl-border);
+                background: var(--tl-inset);
+            }
+            .tl-hb-row.is-done { opacity: 0.64; }
+            .tl-hb-row.is-done .tl-hb-title { text-decoration: line-through; color: var(--tl-muted); }
+            .tl-hb-chk {
+                width: 34px;
+                height: 34px;
+                border-radius: 50%;
+                border: none;
+                background: transparent;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                cursor: pointer;
+                padding: 0;
+                flex: none;
+            }
+            .tl-hb-chk span {
+                width: 22px;
+                height: 22px;
+                border-radius: 50%;
+                border: 2px solid var(--tl-accent);
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 11px;
+                font-weight: 900;
+                color: transparent;
+                transition: background-color 0.18s var(--tl-ease), transform 0.18s var(--tl-ease);
+            }
+            .tl-hb-row.is-done .tl-hb-chk span {
+                background: var(--tl-accent-solid);
+                border-color: var(--tl-accent-solid);
+                color: var(--tl-on-accent);
+            }
+            .tl-hb-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 700; color: var(--tl-text); }
 
             /* ---------- باتم‌شیت‌ها و کشو ---------- */
             .tl-sheetwrap {
@@ -2828,6 +3185,15 @@
                 }
                 .tl-backdrop { animation: tl-fade 0.16s ease; }
                 @keyframes tl-fade { from { opacity: 0; } to { opacity: 1; } }
+                @keyframes tl-check-settle {
+                    0% { transform: scale(0.86); }
+                    60% { transform: scale(1.07); }
+                    100% { transform: scale(1); }
+                }
+                @keyframes tl-check-ring {
+                    0% { transform: scale(0.95); opacity: 0.48; }
+                    100% { transform: scale(1.52); opacity: 0; }
+                }
             }
             @media (prefers-reduced-motion: reduce) {
                 #tltb-root *, html body > #tltb-toast { animation: none !important; transition-duration: 0.01ms !important; }
@@ -2911,7 +3277,11 @@
                 <div id="tl-summary-slot"></div>
                 <div class="tl-body" id="tl-body"></div>
                 <div class="tl-cta">
-                    <button type="button" data-act="add">+ افزودن بلاک</button>
+                    <button type="button" class="tl-cta-primary" data-act="add">+ افزودن بلاک</button>
+                    <button type="button" class="tl-cta-habits" data-act="open-habits" aria-label="عادت‌ها">
+                        <span class="tl-cta-habits-dot" aria-hidden="true"></span>
+                        <span>عادت‌ها</span>
+                    </button>
                 </div>
             </div>
             <div id="tl-drawer-slot"></div>
@@ -2963,9 +3333,10 @@
 
     function renderWeekStripHtml() {
         const todayISO = getTehranTodayISO();
+        const plannedSet = getPlannedDatesSet();
         const cells = WEEKDAY_KEYS.map((key, idx) => {
             const iso = addDaysISO(ui.weekStartISO, idx);
-            const hasPlan = ui.store.blocks.some(b => b.date === iso);
+            const hasPlan = plannedSet.has(iso);
             const classes = ['tl-week-day'];
             if (iso === ui.selectedDate) classes.push('is-selected');
             if (iso === todayISO) classes.push('is-today');
@@ -3016,8 +3387,9 @@
         const fg = getContrastText(b.color);
         const isDay = isLightTheme();
         const toneText = mixWithDarkOrLight(b.color, isDay);
-        const toneFallback = hexToRgba(b.color, isDay ? 0.14 : 0.22);
-        const toneBorder = hexToRgba(b.color, isDay ? 0.34 : 0.42);
+        const toneFallback = hexToRgba(b.color, isDay ? 0.16 : 0.24);
+        const toneBorder = hexToRgba(b.color, isDay ? 0.36 : 0.46);
+        const toneGlow = hexToRgba(b.color, isDay ? 0.28 : 0.38);
         const menuOpen = ui.openCardMenuId === b.id;
         const noteExpanded = Boolean(ui.expandedNotes[b.id]);
         const isFirst = index === 0;
@@ -3025,10 +3397,10 @@
 
         return `
             <article class="tl-card ${b.done ? 'is-done' : ''}" data-tone
-                     style="--tone:${b.color}; --tone-fg:${fg}; --tone-text:${toneText}; --tone-fallback:${toneFallback}; --tone-border:${toneBorder};"
+                     style="--tone:${b.color}; --tone-fg:${fg}; --tone-text:${toneText}; --tone-fallback:${toneFallback}; --tone-border:${toneBorder}; --tone-glow:${toneGlow};"
                      data-id="${b.id}">
                 <div class="tl-card-top">
-                    <button type="button" class="tl-check" data-act="toggle-done" data-id="${b.id}" aria-label="انجام شد">✓</button>
+                    <button type="button" class="tl-check" data-act="toggle-done" data-id="${b.id}" aria-label="انجام شد"><span class="tl-check-dot">✓</span></button>
                     <div class="tl-card-main" data-act="edit" data-id="${b.id}" role="button">
                         <div class="tl-meta-line">
                             <span class="tl-time-range">${timeText}</span>
@@ -3068,8 +3440,8 @@
         if (!dayBlocks.length) {
             return `
                 <div class="tl-empty">
-                    <b>برنامه‌ای برای این روز نیست</b>
-                    یک تایم‌بلاک اضافه کن یا روز دیگری را از نوار هفته انتخاب کن.
+                    <b>این روز هنوز خالی است</b>
+                    <button type="button" class="tl-empty-cta" data-act="add">+ افزودن بلاک</button>
                 </div>
             `;
         }
@@ -3121,6 +3493,7 @@
             const rightPct = item.col * colWidthPct;
             const color = normalizeHex6(b.color);
             const barColor = darkenHex(color, 0.68);
+            const glowColor = hexToRgba(color, isLightTheme() ? 0.30 : 0.42);
             const fg = getContrastText(color);
             const showTime = height >= 44;
             const showNudge = height >= 50 && item.cols <= 2;
@@ -3128,7 +3501,7 @@
             return `
                 <div class="tl-hr-event ${b.done ? 'is-done' : ''} ${b.domino ? 'is-domino' : ''}"
                      data-act="edit" data-id="${b.id}" role="button"
-                     style="top:${top}px; height:${height}px; right:calc(${rightPct.toFixed(3)}% + 2px); width:calc(${widthPct.toFixed(3)}% - 4px); background:${color}; color:${fg}; --ev-bar:${barColor};">
+                     style="top:${top}px; height:${height}px; right:calc(${rightPct.toFixed(3)}% + 2px); width:calc(${widthPct.toFixed(3)}% - 4px); background:${color}; color:${fg}; --ev-bar:${barColor}; --ev-glow:${glowColor};">
                     <span class="tl-hr-accent"></span>
                     <button type="button" class="tl-hr-check" data-act="toggle-done" data-id="${b.id}" aria-label="انجام شد">
                         <span class="tl-hr-checkbox ${b.done ? 'on' : ''}"><i>${b.done ? '✓' : ''}</i></span>
@@ -3275,13 +3648,68 @@
                         <h3>ابزارهای برنامه</h3>
                         <button type="button" class="tl-iconbtn is-ghost" data-act="close-drawer" aria-label="بستن">✕</button>
                     </div>
-                    <div class="tl-sheet-body"><div class="tl-drawer-list">${rows}</div></div>
+                    <div class="tl-sheet-body">
+                        <label class="tl-checkrow">
+                            <input type="checkbox" data-act="toggle-glow" ${ui.prefs.blockGlow ? 'checked' : ''} />
+                            <span>هاله رنگی ملایم دور بلاک‌ها</span>
+                        </label>
+                        <div class="tl-drawer-list">${rows}</div>
+                    </div>
                 </div>
             </div>
         `;
     }
 
     /* ==================== باتم‌شیت‌های ابزار ==================== */
+
+    function renderHabitsSheetHtml() {
+        const todayISO = getTehranTodayISO();
+        const store = loadFallbackHabitsStore();
+        const isTodos = ui.habitsTab === 'todos';
+        const habits = store.habits.filter(h => h && h.status !== 'archived');
+        const todos = store.todos.filter(Boolean);
+
+        const listHtml = isTodos
+            ? (todos.length ? todos.map(t => `
+                <div class="tl-hb-row ${t.done ? 'is-done' : ''}">
+                    <button type="button" class="tl-hb-chk" data-act="hb-toggle-todo" data-id="${escapeHtml(t.id)}" aria-label="انجام شد"><span>✓</span></button>
+                    <span class="tl-hb-title">${escapeHtml(t.title)}</span>
+                    <button type="button" class="tl-mini-btn is-danger" data-act="hb-del-todo" data-id="${escapeHtml(t.id)}" aria-label="حذف">✕</button>
+                </div>
+            `).join('') : '<div class="tl-muted-note" style="text-align:center; padding:18px 0;">کار روزانه‌ای ثبت نشده است.</div>')
+            : (habits.length ? habits.map(h => {
+                const done = isFallbackHabitDoneToday(h, todayISO);
+                return `
+                    <div class="tl-hb-row ${done ? 'is-done' : ''}">
+                        <button type="button" class="tl-hb-chk" data-act="hb-toggle-habit" data-id="${escapeHtml(h.id)}" aria-label="انجام امروز"><span>✓</span></button>
+                        <span class="tl-hb-title">${escapeHtml(h.title)}</span>
+                        <button type="button" class="tl-mini-btn is-danger" data-act="hb-del-habit" data-id="${escapeHtml(h.id)}" aria-label="حذف">✕</button>
+                    </div>
+                `;
+            }).join('') : '<div class="tl-muted-note" style="text-align:center; padding:18px 0;">هنوز عادتی اضافه نشده است.</div>');
+
+        return `
+            <div class="tl-sheet">
+                <div class="tl-sheet-handle"></div>
+                <div class="tl-sheet-head">
+                    <h3>عادت‌ها و کارهای روزانه</h3>
+                    <button type="button" class="tl-iconbtn is-ghost" data-act="close-sheet" aria-label="بستن">✕</button>
+                </div>
+                <div class="tl-sheet-body">
+                    <div class="tl-hb-tabs" role="tablist">
+                        <button type="button" role="tab" class="tl-hb-tab ${!isTodos ? 'is-on' : ''}" data-act="hb-tab" data-tab="habits">عادت‌های روزانه (${habits.length})</button>
+                        <button type="button" role="tab" class="tl-hb-tab ${isTodos ? 'is-on' : ''}" data-act="hb-tab" data-tab="todos">تودوی روزانه (${todos.length})</button>
+                    </div>
+                    <div class="tl-hb-add">
+                        <input id="tl-hb-input" class="tl-input" type="text" value="${escapeHtml(ui.habitsDraft)}" placeholder="${isTodos ? 'کار روزانه جدید...' : 'عادت جدید (مثلاً 20 دقیقه مطالعه)...'}" data-act="hb-draft" />
+                        <button type="button" class="tl-btn" data-act="hb-add">افزودن</button>
+                    </div>
+                    <div class="tl-hb-list">${listHtml}</div>
+                </div>
+            </div>
+        `;
+    }
+
 
     function renderPasteSheetHtml() {
         const p = ui.paste;
@@ -3716,6 +4144,10 @@
                         <div class="tl-colorwrap">${swatches}${customSwatches}
                             <input type="color" class="tl-colorinput" value="${isValidHex(f.color) ? f.color : '#10b981'}" data-act="form-color-input" aria-label="رنگ دلخواه" />
                         </div>
+                        <label class="tl-checkrow" style="margin-top:4px;">
+                            <input type="checkbox" data-act="toggle-glow" ${ui.prefs.blockGlow ? 'checked' : ''} />
+                            <span>هاله رنگی ملایم دور بلاک‌ها</span>
+                        </label>
                     </div>
 
                     <div class="tl-field">
@@ -3858,6 +4290,7 @@
         }
         const map = {
             edit: renderEditSheetHtml,
+            habits: renderHabitsSheetHtml,
             paste: renderPasteSheetHtml,
             copy: renderCopySheetHtml,
             shift: renderShiftSheetHtml,
@@ -3874,6 +4307,52 @@
         }
     }
 
+    function patchBlockDoneInDom(blockId, isDone) {
+        const root = document.getElementById('tltb-root');
+        if (!root) return false;
+        const safeId = String(blockId).replace(/"/g, '\"');
+        const card = root.querySelector(`.tl-card[data-id="${safeId}"]`);
+        const hrEv = root.querySelector(`.tl-hr-event[data-id="${safeId}"]`);
+        let patched = false;
+
+        if (card) {
+            card.classList.toggle('is-done', Boolean(isDone));
+            const chk = card.querySelector('.tl-check');
+            if (chk) {
+                chk.classList.remove('is-just-done');
+                if (isDone) {
+                    void chk.offsetWidth;
+                    chk.classList.add('is-just-done');
+                    setTimeout(() => chk.classList.remove('is-just-done'), 320);
+                }
+            }
+            patched = true;
+        }
+        if (hrEv) {
+            hrEv.classList.toggle('is-done', Boolean(isDone));
+            const box = hrEv.querySelector('.tl-hr-checkbox');
+            if (box) {
+                box.classList.toggle('on', Boolean(isDone));
+                const icon = box.querySelector('i');
+                if (icon) icon.textContent = isDone ? '✓' : '';
+                box.classList.remove('is-just-done');
+                if (isDone) {
+                    void box.offsetWidth;
+                    box.classList.add('is-just-done');
+                    setTimeout(() => box.classList.remove('is-just-done'), 320);
+                }
+            }
+            patched = true;
+        }
+        if (patched) {
+            const sumSlot = root.querySelector('#tl-summary-slot');
+            if (sumSlot && ui.viewMode !== 'month') {
+                sumSlot.innerHTML = renderSummaryHtml(getBlocksForDate(ui.selectedDate));
+            }
+        }
+        return patched;
+    }
+
     function renderMainContent(animateSwap) {
         const root = getRootEl();
         const headSlot = root.querySelector('#tl-head-slot');
@@ -3883,20 +4362,41 @@
         const bodyEl = root.querySelector('#tl-body');
         if (!bodyEl) return;
 
+        applyGlowStateToRoot();
+
         const prevScrollTop = bodyEl.scrollTop;
         const sameCtx = ui._lastView === ui.viewMode && ui._lastDate === ui.selectedDate;
+        const todayISO = getTehranTodayISO();
+        const planStamp = Number(ui.store && ui.store.updatedAt) || 0;
 
-        headSlot.innerHTML = renderHeaderHtml();
-        viewSlot.innerHTML = renderViewbarHtml();
+        const headSig = `${ui.selectedDate}|${todayISO}|${hasNotifyBridge() ? 1 : 0}`;
+        if (ui._sigHead !== headSig || !headSlot.innerHTML) {
+            headSlot.innerHTML = renderHeaderHtml();
+            ui._sigHead = headSig;
+        }
+
+        const viewSig = ui.viewMode;
+        if (ui._sigView !== viewSig || !viewSlot.innerHTML) {
+            viewSlot.innerHTML = renderViewbarHtml();
+            ui._sigView = viewSig;
+        }
 
         if (ui.viewMode === 'month') {
             const monthInfo = buildMonthInfo(ui.monthAnchor);
-            topSlot.innerHTML = renderMonthNavHtml() + renderMonthDowHtml();
+            const topSig = `m|${ui.monthAnchor}`;
+            if (ui._sigTop !== topSig || !topSlot.innerHTML) {
+                topSlot.innerHTML = renderMonthNavHtml() + renderMonthDowHtml();
+                ui._sigTop = topSig;
+            }
             sumSlot.innerHTML = renderMonthSummaryHtml(monthInfo);
             bodyEl.innerHTML = renderMonthBodyHtml(monthInfo);
         } else {
             const dayBlocks = getBlocksForDate(ui.selectedDate);
-            topSlot.innerHTML = renderWeekStripHtml();
+            const topSig = `w|${ui.weekStartISO}|${ui.selectedDate}|${todayISO}|${planStamp}`;
+            if (ui._sigTop !== topSig || !topSlot.innerHTML) {
+                topSlot.innerHTML = renderWeekStripHtml();
+                ui._sigTop = topSig;
+            }
             sumSlot.innerHTML = renderSummaryHtml(dayBlocks);
             bodyEl.innerHTML = ui.viewMode === 'hour' ? renderHourBodyHtml(dayBlocks) : renderListBodyHtml(dayBlocks);
         }
@@ -4090,16 +4590,52 @@
                 break;
             }
 
-            /* ---------- نوتیف / یادآور ---------- */
+            /* ---------- نوتیف / یادآور و عادت‌ها ---------- */
             case 'open-notify':
                 openNotifyBridge();
+                break;
+            case 'open-habits':
+                openHabitsPanel();
+                break;
+            case 'hb-tab':
+                ui.habitsTab = el.getAttribute('data-tab') === 'todos' ? 'todos' : 'habits';
+                render('sheet');
+                break;
+            case 'hb-add': {
+                const inp = document.getElementById('tl-hb-input');
+                const val = inp ? inp.value : ui.habitsDraft;
+                if (addFallbackHabitOrTodo(val, ui.habitsTab === 'todos' ? 'todo' : 'habit')) {
+                    ui.habitsDraft = '';
+                    render('sheet');
+                }
+                break;
+            }
+            case 'hb-toggle-habit':
+                toggleFallbackHabit(id);
+                render('sheet');
+                break;
+            case 'hb-toggle-todo':
+                toggleFallbackTodo(id);
+                render('sheet');
+                break;
+            case 'hb-del-habit':
+                deleteFallbackHabitItem('habit', id);
+                render('sheet');
+                break;
+            case 'hb-del-todo':
+                deleteFallbackHabitItem('todo', id);
+                render('sheet');
                 break;
 
             /* ---------- بلاک‌ها و اکشن کارت ---------- */
             case 'add': openAddSheet(); break;
             case 'add-slot': openAddSheet(Number(el.getAttribute('data-min'))); break;
             case 'edit': openEditSheet(id); break;
-            case 'toggle-done': toggleBlockDone(id); render('main'); break;
+            case 'toggle-done': {
+                const nextDone = toggleBlockDone(id);
+                if (nextDone !== null && !patchBlockDoneInDom(id, nextDone)) render('main');
+                break;
+            }
             case 'toggle-domino': toggleBlockDomino(id); render('main'); break;
             case 'toggle-all': toggleAllDayDone(ui.selectedDate); render('main'); break;
             case 'card-menu':
@@ -4140,6 +4676,10 @@
                 break;
             case 'tool': {
                 ui.drawerOpen = false;
+                if (tool === 'habits') {
+                    openHabitsPanel();
+                    break;
+                }
                 if (tool === 'notify') {
                     render('drawer');
                     openNotifyBridge();
@@ -4362,7 +4902,8 @@
             const act = target.getAttribute('data-act');
             const clickActs = new Set([
                 'close', 'go-today', 'week-prev', 'week-next', 'pick-day', 'view-list', 'view-hour', 'view-month',
-                'month-prev', 'month-next', 'open-notify',
+                'month-prev', 'month-next', 'open-notify', 'open-habits',
+                'hb-tab', 'hb-add', 'hb-toggle-habit', 'hb-toggle-todo', 'hb-del-habit', 'hb-del-todo',
                 'add', 'add-slot', 'edit', 'toggle-done', 'toggle-domino', 'toggle-all',
                 'card-menu', 'toggle-note', 'move-block', 'nudge-block', 'send-single-timer',
                 'quick-delete', 'delete-block',
@@ -4390,6 +4931,7 @@
             else if (act === 'form-color-input' && ui.form) ui.form.color = normalizeHex6(target.value);
             else if (act === 'paste-raw') ui.paste.raw = target.value;
             else if (act === 'shift-custom') ui.shift.customMins = target.value;
+            else if (act === 'hb-draft') ui.habitsDraft = target.value;
         });
 
         root.addEventListener('change', e => {
@@ -4402,6 +4944,12 @@
                     break;
                 case 'form-done': if (ui.form) ui.form.done = target.checked; break;
                 case 'form-domino': if (ui.form) ui.form.domino = target.checked; break;
+                case 'toggle-glow':
+                    ui.prefs.blockGlow = Boolean(target.checked);
+                    saveUiPrefs(ui.prefs);
+                    applyGlowStateToRoot();
+                    showToast(ui.prefs.blockGlow ? 'هاله رنگی ملایم فعال شد' : 'هاله رنگی خاموش شد');
+                    break;
                 case 'paste-target': ui.paste.target = target.value; break;
                 case 'paste-mode': ui.paste.apply = target.value; break;
                 case 'paste-chk': {
@@ -4467,6 +5015,9 @@
             ui.needsAutoScroll = ui.viewMode === 'hour';
             ui._lastView = null;
             ui._lastDate = null;
+            ui._sigHead = '';
+            ui._sigView = '';
+            ui._sigTop = '';
             try { document.body.classList.add('tltb-planner-open'); } catch (_) {}
         }
         render('all');
@@ -4562,7 +5113,9 @@
     window.tiloMartell = publicApi;
 
     window.addEventListener('tilo:planner-updated', () => {
+        if (isSavingSelf) return;
         ui.store = loadStore();
+        plannedDatesCache.stamp = -1;
         if (ui.open && !ui.sheet && !ui.drawerOpen) render('main');
     });
 
@@ -4587,12 +5140,13 @@
         getToastEl();
         mountLauncher();
         setInterval(() => {
+            if (ui.open || document.visibilityState !== 'visible') return;
             if (!document.getElementById('tilo-martell-launcher')
                 && !document.getElementById('tltb-floating-launcher')
                 && !document.getElementById('tltb-launcher-btn')) {
                 mountLauncher();
             }
-        }, 2500);
+        }, 4000);
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
