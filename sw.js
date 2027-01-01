@@ -1,13 +1,15 @@
-/* tilo sw.js v2 — آفلاین‌محور برای GitHub Pages (زیرمسیر /tilo/) */
+/* tilo sw.js v3 — آفلاین‌محور برای GitHub Pages (زیرمسیر /tilo/) */
 'use strict';
 
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 const CACHE_PREFIX = 'tilo-';
 const SHELL_CACHE = CACHE_PREFIX + 'shell-' + CACHE_VERSION;
 const RUNTIME_CACHE = CACHE_PREFIX + 'runtime-' + CACHE_VERSION;
 
 const CORE_ASSETS = [
   './', './index.html', './manifest.webmanifest',
+  './tilo-ui.css?v=21', './tilo-ui.css',
+  './vue.global.prod.js?v=19', './vue.global.prod.js',
   './icon-192.png', './icon-512.png', './apple-touch-icon.png'
 ];
 
@@ -16,6 +18,7 @@ const CDN_ASSETS = [
   'https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/Vazirmatn-font-face.css',
   'https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/fonts/webfonts/Vazirmatn-Regular.woff2',
   'https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/fonts/webfonts/Vazirmatn-Medium.woff2',
+  'https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/fonts/webfonts/Vazirmatn-SemiBold.woff2',
   'https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/fonts/webfonts/Vazirmatn-Bold.woff2',
   'https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/fonts/webfonts/Vazirmatn-ExtraBold.woff2',
   'https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.2/css/all.min.css',
@@ -133,8 +136,8 @@ async function fetchWithTimeout(request, timeoutMs) {
 
 async function cacheFirst(request, cacheName, timeoutMs) {
   const cache = await caches.open(cacheName);
-  const exact = await cache.match(request);
-  if (exact) return exact;
+  const hit = (await cache.match(request)) || (await caches.match(request));
+  if (hit) return hit;
   try {
     const res = await fetchWithTimeout(request, timeoutMs);
     if (res && (res.ok || res.type === 'opaque')) cache.put(request, res.clone()).catch(() => {});
