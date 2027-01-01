@@ -1,11 +1,11 @@
 /**
- * tilo | ماژول «تایمر تمرکز» — نسخه v2 (Soft Matte Glass + No-Break + Web Lock-Screen)
+ * tilo | ماژول «تایمر تمرکز» — نسخه v3 (Full Part Completion Modal + Today Queue Fix + Vue Bridge)
  * ---------------------------------------------------------------
  * - حفظ کامل کلیدهای localStorage: sp_pro_parts، tilo_martell_planner، tilo_timer_session_v1، tilo_timer_prefs_v1
- * - سازگار با Vue 3 (window.TiloPlus.vueState.parts / reloadParts) و رویدادهای tilo-martell.js و tilo-sync.js
- * - سه حالت شفاف: پومودورو | بدون استراحت (فقط تمرکز) | آزاد (معکوس/پیش‌رونده)
- * - امکانات واقعی وب برای قفل صفحه: Screen Wake Lock + Notification (با مجوز و Pause/Open) + Media Session
- * - طراحی آرام ۲۰۲۶ (Soft Matte Glass)، حلقه ساعت به عنوان لنگر بصری، اعداد انگلیسی (0-9)، تم روز و شب (--t-*)
+ * - رفع کامل نمایش پارت فعال و لیست پارت‌های امروز در پایین تب تایمر (پشتیبانی از همه فرمت‌های تاریخ شمسی)
+ * - باز شدن تضمینی مودال مدرن «ویرایش پارت» (زمان واقعی، تست درست/غلط/نزده، یادداشت، ذخیره نهایی) پس از اتمام تایمر یا ویرایش/تکمیل پارت
+ * - همگام‌سازی کامل با Vue 3 (TiloPlus.vueState.parts / reloadParts / رویدادها) + زیباسازی غیرمخرب مودال Vue در تب پارت‌ها
+ * - طراحی آرام مات شیشه‌ای، RTL فارسی، اعداد انگلیسی (0-9)، تم روز و شب (--t-*)، لمس ≥44px
  */
 (function () {
     'use strict';
@@ -62,7 +62,9 @@
         x: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>',
         sliders: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2.2" fill="currentColor"/><circle cx="15" cy="17" r="2.2" fill="currentColor"/></svg>',
         skip: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>',
-        lock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>'
+        lock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+        edit: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+        minus: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>'
     };
 
     /* ==================== ابزارهای عدد انگلیسی، زمان و HTML ==================== */
@@ -105,6 +107,56 @@
         } catch (_) {
             return getTehranTodayISO();
         }
+    }
+
+    function normalizeDateToken(str) {
+        return toEnDigits(String(str || ''))
+            .trim()
+            .replace(/[‌‏‎]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .replace(/[-.]/g, '/')
+            .replace(/\/0+(\d)/g, '/$1');
+    }
+
+    function getTodayDateTokens() {
+        const now = new Date();
+        const tokens = new Set();
+        const iso = getTehranTodayISO();
+        tokens.add(normalizeDateToken(iso));
+        tokens.add(normalizeDateToken(getTehranTodayFa()));
+        try {
+            const numFa = new Intl.DateTimeFormat('fa-IR', {
+                timeZone: 'Asia/Tehran', year: 'numeric', month: 'numeric', day: 'numeric'
+            }).format(now);
+            tokens.add(normalizeDateToken(numFa));
+        } catch (_) {}
+        try {
+            const numFa2 = new Intl.DateTimeFormat('fa-IR', {
+                timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit'
+            }).format(now);
+            tokens.add(normalizeDateToken(numFa2));
+        } catch (_) {}
+        try {
+            const shortFa = new Intl.DateTimeFormat('fa-IR', {
+                timeZone: 'Asia/Tehran', month: 'long', day: 'numeric'
+            }).format(now);
+            tokens.add(normalizeDateToken(shortFa));
+        } catch (_) {}
+        return tokens;
+    }
+
+    function isPartForToday(p, todayISO, todayTokens) {
+        if (!p || typeof p !== 'object') return false;
+        if (p.dateISO && normalizeDateToken(p.dateISO) === normalizeDateToken(todayISO)) return true;
+        if (p.date && normalizeDateToken(p.date) === normalizeDateToken(todayISO)) return true;
+        if (p.dateStr) {
+            const norm = normalizeDateToken(p.dateStr);
+            if (todayTokens.has(norm)) return true;
+            for (const tok of todayTokens) {
+                if (tok.length >= 4 && norm.includes(tok)) return true;
+            }
+        }
+        return false;
     }
 
     function formatClockHHMM(ts) {
@@ -485,12 +537,17 @@
     function readAllParts() {
         try {
             const raw = localStorage.getItem(PARTS_KEY);
-            if (!raw) return [];
-            const parsed = JSON.parse(raw);
-            return Array.isArray(parsed) ? parsed : [];
-        } catch (_) {
-            return [];
-        }
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) return parsed;
+            }
+        } catch (_) {}
+        try {
+            if (window.TiloPlus && window.TiloPlus.vueState && Array.isArray(window.TiloPlus.vueState.parts)) {
+                return window.TiloPlus.vueState.parts.slice();
+            }
+        } catch (_) {}
+        return [];
     }
 
     function isPartDone(p) {
@@ -526,16 +583,23 @@
     function getTodayParts() {
         const all = readAllParts();
         const todayISO = getTehranTodayISO();
-        const todayFa = getTehranTodayFa();
+        const todayTokens = getTodayDateTokens();
 
-        const todayList = all.filter(p => {
+        const filtered = all.filter(p => {
             if (!p || typeof p !== 'object') return false;
-            if (p.dateISO) return toEnDigits(p.dateISO) === todayISO;
-            if (p.dateStr) return toEnDigits(p.dateStr) === todayFa;
-            return !isPartDone(p);
+            if (isPartForToday(p, todayISO, todayTokens)) return true;
+            // پارت‌های در صف (انجام‌نشده) همیشه باید در دسترس تایمر باشند
+            if (!isPartDone(p)) return true;
+            return false;
         });
 
-        return todayList.sort((a, b) => Number(isPartDone(a)) - Number(isPartDone(b)));
+        // ترتیب: پارت‌های انجام‌نشده امروز اول -> سایر انجام‌نشده‌ها -> انجام‌شده‌های امروز
+        return filtered.sort((a, b) => {
+            const doneDiff = Number(isPartDone(a)) - Number(isPartDone(b));
+            if (doneDiff !== 0) return doneDiff;
+            const todayDiff = Number(isPartForToday(b, todayISO, todayTokens)) - Number(isPartForToday(a, todayISO, todayTokens));
+            return todayDiff;
+        });
     }
 
     function writeAllParts(nextParts) {
@@ -623,6 +687,82 @@
         return writeAllParts([newPart, ...all]);
     }
 
+    function savePartModalToStorage(form) {
+        if (!form) return { ok: false, part: null };
+        const all = readAllParts();
+        const doneToken = detectDoneStatusToken(all);
+        const realTime = Math.max(0, Math.round(Number(toEnDigits(form.realTime)) || 0));
+        const correct = Math.max(0, Math.round(Number(toEnDigits(form.correct)) || 0));
+        const wrong = Math.max(0, Math.round(Number(toEnDigits(form.wrong)) || 0));
+        const unanswered = Math.max(0, Math.round(Number(toEnDigits(form.unanswered)) || 0));
+        const total = correct + wrong + unanswered;
+        const cleanTitle = String(form.title || '').trim() || 'تمرکز آزاد';
+        const cleanNote = String(form.note || '').trim();
+        const markDone = Boolean(form.markDone);
+
+        if (form.partId !== null && form.partId !== undefined && form.partId !== '') {
+            const idx = all.findIndex(p => p && String(p.id) === String(form.partId));
+            if (idx !== -1) {
+                const prev = all[idx];
+                const updated = {
+                    ...prev,
+                    topic: cleanTitle,
+                    ...(prev.title !== undefined ? { title: cleanTitle } : {}),
+                    description: cleanNote,
+                    ...(prev.note !== undefined ? { note: cleanNote } : {}),
+                    realTime,
+                    status: markDone ? doneToken : 'pending',
+                    ...(markDone ? { completedAt: Date.now() } : {}),
+                    tests: {
+                        ...(prev.tests && typeof prev.tests === 'object' ? prev.tests : {}),
+                        correct,
+                        wrong,
+                        unanswered,
+                        total
+                    }
+                };
+                all[idx] = updated;
+                const ok = writeAllParts(all);
+                if (ok) {
+                    if (markDone && updated.sourceBlockId) syncPlannerBlockDone(updated.sourceBlockId);
+                    try {
+                        window.dispatchEvent(new CustomEvent('tilo:part-completed', { detail: { part: updated } }));
+                    } catch (_) {}
+                }
+                return { ok, part: updated };
+            }
+        }
+
+        // ثبت جلسه تمرکز آزاد به عنوان پارت جدید در sp_pro_parts
+        const todayISO = getTehranTodayISO();
+        const todayFa = getTehranTodayFa();
+        const plannedBase = Number(form.plannedTime) || Number(state.prefs.mode === 'pomodoro' ? state.prefs.focusMin : state.prefs.freeTargetMin) || Math.max(1, realTime);
+        const created = {
+            id: Date.now(),
+            dateISO: todayISO,
+            dateStr: todayFa,
+            isNonStudy: false,
+            isLife: false,
+            subjects: ['تمرکز آزاد'],
+            topic: cleanTitle,
+            description: cleanNote || 'ثبت‌شده از تایمر تمرکز',
+            type: 'جلسه تمرکز آزاد',
+            category: 'deep',
+            plannedTime: Math.max(1, Math.round(plannedBase)),
+            realTime: Math.max(1, realTime),
+            status: markDone ? doneToken : 'pending',
+            ...(markDone ? { completedAt: Date.now() } : {}),
+            tests: { correct, wrong, unanswered, total }
+        };
+        const ok = writeAllParts([created, ...all]);
+        if (ok) {
+            try {
+                window.dispatchEvent(new CustomEvent('tilo:part-completed', { detail: { part: created } }));
+            } catch (_) {}
+        }
+        return { ok, part: created };
+    }
+
     /* ==================== تنظیمات و بازیابی جلسه ==================== */
 
     function loadPrefs() {
@@ -687,6 +827,7 @@
         pauseCount: 0,
         confirmCancel: false,
         settingsOpen: false,
+        partModal: null,          // { partId, fromFinish, title, subtitle, plannedTime, addedFocusMin, realTime, correct, wrong, unanswered, note, markDone, isNonStudy }
         showCompletedParts: false,
         savedFeedback: '',
         errorMsg: '',
@@ -999,6 +1140,56 @@
         }
     }
 
+
+    function openPartModal(partId, opts) {
+        const options = opts || {};
+        const fromFinish = Boolean(options.fromFinish);
+        const addedFocusMin = Math.max(0, Math.round(Number(options.addedFocusMin) || 0));
+        const all = readAllParts();
+        const existing = (partId !== null && partId !== undefined && partId !== '' && partId !== 'free')
+            ? all.find(p => p && String(p.id) === String(partId))
+            : null;
+
+        const baseReal = existing ? Math.max(0, Math.round(Number(existing.realTime) || 0)) : 0;
+        const suggestedReal = fromFinish
+            ? (existing ? baseReal + Math.max(1, addedFocusMin) : Math.max(1, addedFocusMin))
+            : (baseReal || (existing ? Math.round(Number(existing.plannedTime) || 0) : 0));
+
+        const tests = (existing && existing.tests && typeof existing.tests === 'object') ? existing.tests : {};
+        const isNonStudy = Boolean(existing && (existing.isNonStudy || existing.isLife || existing.category === 'recovery' || existing.category === 'health'));
+
+        state.partModal = {
+            partId: existing ? existing.id : null,
+            fromFinish,
+            title: existing ? getPartTitle(existing) : (String(options.fallbackTitle || state.freeTitle || '').trim() || 'تمرکز آزاد'),
+            subtitle: existing ? getPartSubtitle(existing) : 'جلسه تمرکز آزاد',
+            plannedTime: existing ? Math.max(0, Math.round(Number(existing.plannedTime) || 0)) : Math.max(0, Math.round(Number(state.prefs.mode === 'pomodoro' ? state.prefs.focusMin : state.prefs.freeTargetMin) || 0)),
+            addedFocusMin: fromFinish ? Math.max(1, addedFocusMin) : 0,
+            realTime: suggestedReal,
+            correct: Math.max(0, Math.round(Number(tests.correct) || 0)),
+            wrong: Math.max(0, Math.round(Number(tests.wrong) || 0)),
+            unanswered: Math.max(0, Math.round(Number(tests.unanswered) || 0)),
+            note: existing ? String(existing.description || existing.note || '').trim() : '',
+            markDone: fromFinish ? true : (existing ? isPartDone(existing) : true),
+            isNonStudy,
+            error: ''
+        };
+
+        try {
+            window.dispatchEvent(new CustomEvent('tilo:open-part-modal', {
+                detail: { partId: state.partModal.partId, realTime: state.partModal.realTime, fromFinish }
+            }));
+        } catch (_) {}
+
+        renderPartModal();
+    }
+
+    function closePartModal() {
+        if (!state.partModal) return;
+        state.partModal = null;
+        renderPartModal();
+    }
+
     function finishSession(fromAutoComplete) {
         if (state.status === 'running') {
             const delta = Math.max(0, Math.floor((Date.now() - state.lastTickAt) / 1000));
@@ -1011,7 +1202,7 @@
         releaseWakeLockSafe();
 
         const part = getSelectedPartObj();
-        const focusMin = Math.max(state.focusAccumSec >= 30 ? 1 : 0, Math.round(state.focusAccumSec / 60));
+        const focusMin = Math.max(state.focusAccumSec >= 15 ? 1 : 0, Math.round(state.focusAccumSec / 60));
 
         state.status = 'finished';
         state.confirmCancel = false;
@@ -1032,6 +1223,24 @@
         }
         persistSession();
         renderAll();
+
+        // اطلاع‌رسانی به Vue و باز کردن مستقیم مودال «ویرایش پارت» با زمان تمرکز محاسبه‌شده
+        try {
+            window.dispatchEvent(new CustomEvent('tilo:timer-finished', {
+                detail: {
+                    partId: state.lastFinishedInfo.partId,
+                    focusedMinutes: Math.max(1, focusMin),
+                    startedAt: state.lastFinishedInfo.startedAt,
+                    pauseCount: state.lastFinishedInfo.pauseCount
+                }
+            }));
+        } catch (_) {}
+
+        openPartModal(state.lastFinishedInfo.partId, {
+            fromFinish: true,
+            addedFocusMin: Math.max(1, focusMin),
+            fallbackTitle: state.lastFinishedInfo.partTitle
+        });
     }
 
     function cancelWithoutSaving(force) {
@@ -1164,10 +1373,16 @@
             .ttm-legacy-hidden {
                 display: none !important;
             }
+            .ttm-timer-host {
+                overflow: visible !important;
+                height: auto !important;
+                min-height: 0 !important;
+            }
 
             /* ---------- توکن‌های مات شیشه‌ای سبز/زیتونی tilo ---------- */
             #ttm-root,
-            html body > #ttm-sheet-portal {
+            html body > #ttm-sheet-portal,
+            html body > #ttm-part-modal-portal {
                 --tm-font: Vazirmatn, Tahoma, system-ui, -apple-system, sans-serif;
                 --tm-mono: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
                 --tm-bg: var(--t-bg, #0d1512);
@@ -1201,7 +1416,8 @@
             }
 
             body.tilo-theme-day #ttm-root,
-            body.tilo-theme-day > #ttm-sheet-portal {
+            body.tilo-theme-day > #ttm-sheet-portal,
+            body.tilo-theme-day > #ttm-part-modal-portal {
                 --tm-bg: var(--t-bg, #eff1eb);
                 --tm-text: var(--t-text, #1b2821);
                 --tm-muted: var(--t-muted, #5c6e63);
@@ -1236,12 +1452,13 @@
                 width: 100%;
                 max-width: 500px;
                 margin: 4px auto 0;
-                padding: 16px 15px calc(92px + env(safe-area-inset-bottom, 0px));
+                padding: 14px 14px calc(136px + env(safe-area-inset-bottom, 0px));
                 border-radius: 26px;
                 direction: rtl;
                 font-family: var(--tm-font);
                 color: var(--tm-text);
-                overflow: hidden;
+                overflow-x: hidden;
+                overflow-y: visible;
                 background:
                     radial-gradient(ellipse 84% 48% at 50% 10%, var(--tm-atmo-1), transparent 72%),
                     radial-gradient(ellipse 70% 42% at 15% 88%, var(--tm-atmo-2), transparent 70%);
@@ -1253,12 +1470,14 @@
                     radial-gradient(ellipse 70% 42% at 15% 88%, var(--tm-atmo-2), transparent 70%);
             }
             #ttm-root *, #ttm-root *::before, #ttm-root *::after,
-            #ttm-sheet-portal *, #ttm-sheet-portal *::before, #ttm-sheet-portal *::after {
+            #ttm-sheet-portal *, #ttm-sheet-portal *::before, #ttm-sheet-portal *::after,
+            #ttm-part-modal-portal *, #ttm-part-modal-portal *::before, #ttm-part-modal-portal *::after {
                 box-sizing: border-box;
                 -webkit-tap-highlight-color: transparent;
             }
-            #ttm-root button, #ttm-root input,
-            #ttm-sheet-portal button, #ttm-sheet-portal input {
+            #ttm-root button, #ttm-root input, #ttm-root textarea,
+            #ttm-sheet-portal button, #ttm-sheet-portal input,
+            #ttm-part-modal-portal button, #ttm-part-modal-portal input, #ttm-part-modal-portal textarea {
                 font-family: inherit;
             }
             .ttm-num {
@@ -1676,13 +1895,65 @@
                 padding: 0 6px;
             }
             .ttm-parts-list { display: flex; flex-direction: column; gap: 6px; }
-            .ttm-part-row {
-                width: 100%;
-                min-height: 48px;
-                padding: 9px 11px;
+            .ttm-active-banner {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 10px;
+                padding: 10px 12px;
+                border-radius: 14px;
+                background: var(--tm-accent-soft);
+                border: 1px solid color-mix(in srgb, var(--tm-accent) 34%, var(--tm-glass-border));
+            }
+            .ttm-active-meta { flex: 1; min-width: 0; text-align: right; }
+            .ttm-active-meta span { display: block; font-size: 10.5px; font-weight: 700; color: var(--tm-accent); }
+            .ttm-active-meta b {
+                display: block;
+                margin-top: 2px;
+                font-size: 13.5px;
+                font-weight: 800;
+                color: var(--tm-text);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .ttm-active-edit {
+                flex: none;
+                min-height: 40px;
+                padding: 0 12px;
+                border-radius: 11px;
+                border: 1px solid var(--tm-glass-border);
+                background: var(--tm-glass-strong);
+                color: var(--tm-text);
+                font-size: 12px;
+                font-weight: 800;
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+                cursor: pointer;
+                touch-action: manipulation;
+            }
+            .ttm-part-item {
+                display: flex;
+                align-items: stretch;
                 border-radius: 13px;
                 border: 1px solid var(--tm-glass-border);
                 background: var(--tm-glass-inset);
+                overflow: hidden;
+                transition: border-color 0.16s var(--tm-ease), background-color 0.16s var(--tm-ease);
+            }
+            .ttm-part-item.is-selected {
+                border-color: var(--tm-accent);
+                background: var(--tm-accent-soft);
+            }
+            .ttm-part-item.is-done { opacity: 0.62; }
+            .ttm-part-row {
+                flex: 1;
+                min-width: 0;
+                min-height: 50px;
+                padding: 9px 11px;
+                border: none;
+                background: transparent;
                 color: var(--tm-text);
                 display: flex;
                 align-items: center;
@@ -1690,14 +1961,27 @@
                 text-align: right;
                 cursor: pointer;
                 touch-action: manipulation;
-                transition: border-color 0.16s var(--tm-ease), background-color 0.16s var(--tm-ease), transform 0.14s var(--tm-ease);
             }
-            .ttm-part-row:active { transform: scale(0.99); }
-            .ttm-part-row.is-selected {
-                border-color: var(--tm-accent);
-                background: var(--tm-accent-soft);
+            .ttm-part-edit-btn {
+                flex: none;
+                min-width: 44px;
+                min-height: 50px;
+                padding: 0 10px;
+                border: none;
+                border-right: 1px solid var(--tm-glass-border);
+                background: transparent;
+                color: var(--tm-muted);
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                cursor: pointer;
+                touch-action: manipulation;
+                transition: color 0.16s ease, background-color 0.16s ease;
             }
-            .ttm-part-row.is-done { opacity: 0.55; }
+            .ttm-part-edit-btn:hover, .ttm-part-edit-btn:active {
+                color: var(--tm-accent);
+                background: rgba(123, 198, 159, 0.08);
+            }
             .ttm-radio {
                 width: 17px;
                 height: 17px;
@@ -1709,11 +1993,11 @@
                 justify-content: center;
                 transition: border-color 0.16s ease, background-color 0.16s ease;
             }
-            .ttm-part-row.is-selected .ttm-radio {
+            .ttm-part-item.is-selected .ttm-radio {
                 border-color: var(--tm-accent);
                 background: var(--tm-accent);
             }
-            .ttm-part-row.is-selected .ttm-radio::after {
+            .ttm-part-item.is-selected .ttm-radio::after {
                 content: '';
                 width: 5.5px;
                 height: 5.5px;
@@ -1729,7 +2013,7 @@
                 overflow: hidden;
                 text-overflow: ellipsis;
             }
-            .ttm-part-row.is-done .ttm-part-title { text-decoration: line-through; }
+            .ttm-part-item.is-done .ttm-part-title { text-decoration: line-through; }
             .ttm-part-sub {
                 display: block;
                 font-size: 10.8px;
@@ -1749,7 +2033,7 @@
                 padding: 3px 8px;
                 border-radius: 8px;
             }
-            .ttm-part-row.is-selected .ttm-part-dur { color: var(--tm-accent); }
+            .ttm-part-item.is-selected .ttm-part-dur { color: var(--tm-accent); }
             .ttm-empty-parts {
                 padding: 12px;
                 border-radius: 12px;
@@ -1949,11 +2233,237 @@
                 margin: 0;
             }
 
+
+            /* ---------- مودال «ویرایش پارت» (مدرن، آرام، لمسی بزرگ) ---------- */
+            html body > #ttm-part-modal-portal {
+                position: fixed !important;
+                inset: 0 !important;
+                z-index: 2147483180 !important;
+                display: none !important;
+                pointer-events: none !important;
+                align-items: flex-end;
+                justify-content: center;
+                direction: rtl;
+                font-family: var(--tm-font);
+                color: var(--tm-text);
+            }
+            html body > #ttm-part-modal-portal.is-open {
+                display: flex !important;
+                pointer-events: auto !important;
+            }
+            @media (min-width: 640px) {
+                html body > #ttm-part-modal-portal { align-items: center; padding: 18px; }
+            }
+            .ttm-pm-sheet {
+                position: relative;
+                width: 100%;
+                max-width: 460px;
+                max-height: 90dvh;
+                background: var(--tm-glass-strong);
+                border: 1px solid var(--tm-glass-border);
+                border-radius: 24px 24px 0 0;
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+                padding-bottom: env(safe-area-inset-bottom, 0px);
+                box-shadow: inset 0 1px 0 var(--tm-glass-top), 0 -14px 40px rgba(0, 0, 0, 0.34);
+                backdrop-filter: blur(20px) saturate(118%);
+                -webkit-backdrop-filter: blur(20px) saturate(118%);
+                animation: ttm-sheet-in 0.22s var(--tm-ease);
+            }
+            @media (min-width: 640px) { .ttm-pm-sheet { border-radius: 22px; } }
+            .ttm-pm-handle {
+                width: 38px;
+                height: 4px;
+                border-radius: 99px;
+                background: var(--tm-glass-border);
+                margin: 9px auto 0;
+                flex: none;
+            }
+            .ttm-pm-head {
+                display: flex;
+                align-items: flex-start;
+                justify-content: space-between;
+                gap: 10px;
+                padding: 12px 16px 12px;
+                border-bottom: 1px solid var(--tm-glass-border);
+            }
+            .ttm-pm-head-text { flex: 1; min-width: 0; text-align: right; }
+            .ttm-pm-head-text h3 { margin: 0; font-size: 16px; font-weight: 800; color: var(--tm-text); }
+            .ttm-pm-head-text p {
+                margin: 3px 0 0;
+                font-size: 11.5px;
+                font-weight: 600;
+                color: var(--tm-muted);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .ttm-pm-body {
+                flex: 1;
+                min-height: 0;
+                overflow-y: auto;
+                overscroll-behavior: contain;
+                -webkit-overflow-scrolling: touch;
+                padding: 14px 16px 16px;
+                display: flex;
+                flex-direction: column;
+                gap: 14px;
+            }
+            .ttm-pm-session-pill {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+                padding: 9px 12px;
+                border-radius: 13px;
+                background: var(--tm-accent-soft);
+                border: 1px solid color-mix(in srgb, var(--tm-accent) 28%, transparent);
+                font-size: 12px;
+                font-weight: 700;
+                color: var(--tm-accent);
+            }
+            .ttm-pm-stepper {
+                display: grid;
+                grid-template-columns: 52px minmax(0, 1fr) 52px;
+                gap: 8px;
+                align-items: center;
+            }
+            .ttm-step-btn {
+                min-height: 48px;
+                border-radius: 13px;
+                border: 1px solid var(--tm-glass-border);
+                background: var(--tm-glass-inset);
+                color: var(--tm-text);
+                font-size: 13px;
+                font-weight: 800;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                cursor: pointer;
+                touch-action: manipulation;
+                transition: transform 0.14s var(--tm-ease), border-color 0.16s ease;
+            }
+            .ttm-step-btn:active { transform: scale(0.95); border-color: var(--tm-accent); }
+            .ttm-pm-time-in {
+                min-height: 48px;
+                font-size: 20px !important;
+                font-weight: 800 !important;
+                text-align: center;
+                direction: ltr;
+                font-variant-numeric: tabular-nums;
+            }
+            .ttm-tests-grid {
+                display: grid;
+                grid-template-columns: repeat(3, 1fr);
+                gap: 8px;
+            }
+            .ttm-test-box {
+                display: flex;
+                flex-direction: column;
+                gap: 5px;
+                padding: 9px 8px 8px;
+                border-radius: 14px;
+                border: 1px solid var(--tm-glass-border);
+                background: var(--tm-glass-inset);
+                text-align: center;
+            }
+            .ttm-test-box label {
+                font-size: 11px;
+                font-weight: 800;
+                color: var(--tm-muted);
+            }
+            .ttm-test-box.is-ok label { color: var(--tm-accent); }
+            .ttm-test-box.is-bad label { color: var(--tm-danger); }
+            .ttm-test-box input {
+                width: 100%;
+                min-height: 42px;
+                border: 1px solid var(--tm-glass-border);
+                border-radius: 10px;
+                background: var(--tm-glass);
+                color: var(--tm-text);
+                text-align: center;
+                direction: ltr;
+                font-size: 17px;
+                font-weight: 800;
+                font-variant-numeric: tabular-nums;
+                outline: none;
+            }
+            .ttm-test-box input:focus { border-color: var(--tm-accent); }
+            .ttm-tests-summary {
+                margin-top: 8px;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                padding: 8px 12px;
+                border-radius: 11px;
+                background: var(--tm-glass-inset);
+                border: 1px solid var(--tm-glass-border);
+                font-size: 12px;
+                font-weight: 700;
+                color: var(--tm-muted);
+            }
+            .ttm-tests-summary strong { color: var(--tm-text); font-weight: 800; }
+            .ttm-textarea {
+                width: 100%;
+                min-height: 82px;
+                padding: 10px 12px;
+                border-radius: 13px;
+                border: 1px solid var(--tm-glass-border);
+                background: var(--tm-glass-inset);
+                color: var(--tm-text);
+                font-size: 14px;
+                font-weight: 600;
+                line-height: 1.7;
+                resize: vertical;
+                outline: none;
+                text-align: right;
+                direction: rtl;
+            }
+            @media (max-width: 767px) {
+                .ttm-textarea, .ttm-input { font-size: 16px; }
+            }
+            .ttm-textarea:focus { border-color: var(--tm-accent); }
+            .ttm-pm-foot {
+                flex: none;
+                display: flex;
+                gap: 8px;
+                padding: 12px 16px 14px;
+                border-top: 1px solid var(--tm-glass-border);
+                background: var(--tm-glass);
+            }
+
+            /* ---------- زیباسازی غیرمخرب مودال بومی Vue («ویرایش پارت») در تب پارت‌ها ---------- */
+            .ttm-vue-modal-polished {
+                backdrop-filter: blur(8px) !important;
+                -webkit-backdrop-filter: blur(8px) !important;
+                background: rgba(8, 13, 10, 0.58) !important;
+                z-index: 2147483160 !important;
+            }
+            .ttm-vue-modal-polished > div {
+                border-radius: 22px !important;
+                border: 1px solid var(--t-border, rgba(206, 230, 217, 0.14)) !important;
+                box-shadow: 0 20px 50px rgba(0, 0, 0, 0.34) !important;
+                max-width: 460px !important;
+                padding: 18px !important;
+            }
+            .ttm-vue-modal-polished input,
+            .ttm-vue-modal-polished textarea,
+            .ttm-vue-modal-polished select {
+                min-height: 46px !important;
+                border-radius: 12px !important;
+                font-variant-numeric: tabular-nums !important;
+            }
+            .ttm-vue-modal-polished button {
+                min-height: 44px !important;
+                border-radius: 13px !important;
+            }
+
             @keyframes ttm-fade-in { from { opacity: 0; } to { opacity: 1; } }
             @keyframes ttm-sheet-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
 
             @media (prefers-reduced-motion: reduce) {
-                #ttm-root, #ttm-root *, #ttm-sheet-portal * {
+                #ttm-root, #ttm-root *, #ttm-sheet-portal *, #ttm-part-modal-portal * {
                     animation: none !important;
                     transition-duration: 0.01ms !important;
                 }
@@ -2083,12 +2593,11 @@
         let finishBoxHtml = '';
         if (state.status === 'finished' && state.lastFinishedInfo) {
             const fin = state.lastFinishedInfo;
-            const hasPart = fin.partId !== null && fin.partId !== undefined;
             if (fin.saved) {
                 finishBoxHtml = `
                     <div class="ttm-finish-box ttm-glass">
                         <div style="font-size:13px; font-weight:800; color:var(--tm-accent); text-align:center;">
-                            زمان واقعی جلسه در برنامه ذخیره شد
+                            نتیجه و زمان واقعی جلسه با موفقیت ثبت شد
                         </div>
                         <button type="button" class="ttm-btn is-primary" data-tm-act="new-session">${ICONS.play}<span>جلسه جدید</span></button>
                     </div>
@@ -2096,20 +2605,9 @@
             } else {
                 finishBoxHtml = `
                     <div class="ttm-finish-box ttm-glass">
-                        ${!hasPart ? `
-                            <div>
-                                <label class="ttm-field-label" for="ttm-free-title-in">عنوان جلسه (اختیاری)</label>
-                                <input id="ttm-free-title-in" class="ttm-input" type="text" placeholder="مثلاً: مرور فصل 2" value="${escapeHtml(state.freeTitle)}" data-tm-input="free-title" />
-                            </div>
-                        ` : ''}
                         <div class="ttm-finish-actions">
-                            ${hasPart ? `
-                                <button type="button" class="ttm-btn is-primary" data-tm-act="save-complete">${ICONS.check}<span>ثبت <span class="ttm-num">${Math.max(1, fin.focusMin)}m</span> و تکمیل پارت</span></button>
-                                <button type="button" class="ttm-btn is-secondary" data-tm-act="save-keep">ثبت زمان و باز ماندن پارت</button>
-                            ` : `
-                                <button type="button" class="ttm-btn is-primary" data-tm-act="save-free">${ICONS.check}<span>ثبت <span class="ttm-num">${Math.max(1, fin.focusMin)}m</span> در پارت‌های امروز</span></button>
-                            `}
-                            <button type="button" class="ttm-sub-btn" data-tm-act="new-session" style="width:100%;">بستن بدون ثبت</button>
+                            <button type="button" class="ttm-btn is-primary" data-tm-act="open-finish-modal">${ICONS.check}<span>باز کردن ثبت و ویرایش پارت (<span class="ttm-num">${Math.max(1, fin.focusMin)}m</span>)</span></button>
+                            <button type="button" class="ttm-sub-btn" data-tm-act="new-session" style="width:100%;">شروع جلسه جدید بدون ثبت</button>
                         </div>
                     </div>
                 `;
@@ -2140,15 +2638,27 @@
         const donePartsCount = todayParts.length - pendingParts.length;
         const visibleParts = state.showCompletedParts ? todayParts : pendingParts;
 
+        const activeBannerHtml = part ? `
+            <div class="ttm-active-banner">
+                <div class="ttm-active-meta">
+                    <span>پارت فعال تایمر · <span class="ttm-num">${Math.round(Number(part.realTime) || 0)}/${Math.round(Number(part.plannedTime) || 60)}m</span></span>
+                    <b>${escapeHtml(getPartTitle(part))}</b>
+                </div>
+                <button type="button" class="ttm-active-edit" data-tm-act="edit-part" data-part-id="${escapeHtml(part.id)}">${ICONS.edit}<span>ویرایش / ثبت</span></button>
+            </div>
+        ` : '';
+
         const partsListHtml = `
-            <button type="button" class="ttm-part-row ${state.selectedPartId === null ? 'is-selected' : ''}" data-tm-act="select-part" data-part-id="free">
-                <span class="ttm-radio"></span>
-                <span class="ttm-part-main">
-                    <span class="ttm-part-title">تمرکز آزاد (بدون پارت)</span>
-                    <span class="ttm-part-sub">شروع سریع بدون وابستگی به لیست امروز</span>
-                </span>
-                <span class="ttm-part-dur ttm-num">${state.prefs.mode === 'pomodoro' ? `${state.prefs.focusMin}m` : `${state.prefs.freeTargetMin}m`}</span>
-            </button>
+            <div class="ttm-part-item ${state.selectedPartId === null ? 'is-selected' : ''}">
+                <button type="button" class="ttm-part-row" data-tm-act="select-part" data-part-id="free">
+                    <span class="ttm-radio"></span>
+                    <span class="ttm-part-main">
+                        <span class="ttm-part-title">تمرکز آزاد (بدون پارت)</span>
+                        <span class="ttm-part-sub">شروع سریع بدون وابستگی به لیست امروز</span>
+                    </span>
+                    <span class="ttm-part-dur ttm-num">${state.prefs.mode === 'pomodoro' ? `${state.prefs.focusMin}m` : `${state.prefs.freeTargetMin}m`}</span>
+                </button>
+            </div>
             ${visibleParts.length ? visibleParts.map(p => {
                 const selected = String(state.selectedPartId) === String(p.id);
                 const done = isPartDone(p);
@@ -2157,29 +2667,34 @@
                 const durLabel = real > 0 && planned > 0 ? `${real}/${planned}m` : (planned > 0 ? `${planned}m` : (real > 0 ? `${real}m` : '60m'));
                 const sub = getPartSubtitle(p);
                 return `
-                    <button type="button" class="ttm-part-row ${selected ? 'is-selected' : ''} ${done ? 'is-done' : ''}" data-tm-act="select-part" data-part-id="${escapeHtml(p.id)}">
-                        <span class="ttm-radio"></span>
-                        <span class="ttm-part-main">
-                            <span class="ttm-part-title">${escapeHtml(getPartTitle(p))}</span>
-                            ${sub ? `<span class="ttm-part-sub">${escapeHtml(sub)}</span>` : ''}
-                        </span>
-                        <span class="ttm-part-dur ttm-num">${durLabel}</span>
-                    </button>
+                    <div class="ttm-part-item ${selected ? 'is-selected' : ''} ${done ? 'is-done' : ''}">
+                        <button type="button" class="ttm-part-row" data-tm-act="select-part" data-part-id="${escapeHtml(p.id)}">
+                            <span class="ttm-radio"></span>
+                            <span class="ttm-part-main">
+                                <span class="ttm-part-title">${escapeHtml(getPartTitle(p))}</span>
+                                ${sub ? `<span class="ttm-part-sub">${escapeHtml(sub)}</span>` : ''}
+                            </span>
+                            <span class="ttm-part-dur ttm-num">${durLabel}</span>
+                        </button>
+                        <button type="button" class="ttm-part-edit-btn" data-tm-act="edit-part" data-part-id="${escapeHtml(p.id)}" aria-label="ویرایش و تکمیل پارت" title="ویرایش و ثبت نتیجه">${ICONS.edit}</button>
+                    </div>
                 `;
             }).join('') : `
                 <div class="ttm-empty-parts">
-                    ${donePartsCount > 0 ? 'همه پارت‌های امروز کامل شده‌اند. می‌تونی با تمرکز آزاد ادامه بدی.' : 'پارتی برای امروز ثبت نشده — با تمرکز آزاد شروع کن.'}
+                    ${donePartsCount > 0 ? 'همه پارت‌های امروز کامل شده‌اند. برای دیدنشان روی «نمایش کامل‌شده‌ها» بزن.' : 'پارتی در صف امروز نیست — می‌تونی با تمرکز آزاد شروع کنی.'}
                 </div>
             `}
         `;
 
         const dockHtml = `
-            <section class="ttm-dock ttm-glass">
+            <section class="ttm-dock ttm-glass" id="ttm-today-dock">
                 <div class="ttm-segmented-3" role="tablist" aria-label="حالت تایمر">
                     <button type="button" role="tab" class="ttm-seg-btn ${modeKey === 'pomodoro' ? 'is-on' : ''}" data-tm-act="set-mode-key" data-mode-key="pomodoro" ${isActive ? 'disabled' : ''}>پومودورو</button>
                     <button type="button" role="tab" class="ttm-seg-btn ${modeKey === 'nobreak' ? 'is-on' : ''}" data-tm-act="set-mode-key" data-mode-key="nobreak" ${isActive ? 'disabled' : ''}>بدون استراحت</button>
                     <button type="button" role="tab" class="ttm-seg-btn ${modeKey === 'free' ? 'is-on' : ''}" data-tm-act="set-mode-key" data-mode-key="free" ${isActive ? 'disabled' : ''}>آزاد</button>
                 </div>
+
+                ${activeBannerHtml}
 
                 <div class="ttm-parts-head">
                     <h3>پارت‌های امروز (<span class="ttm-num">${pendingParts.length}</span>)</h3>
@@ -2387,6 +2902,182 @@
         portal.classList.add('is-open');
     }
 
+    function computeTestStats(c, w, u) {
+        const cc = Math.max(0, Math.round(Number(c) || 0));
+        const ww = Math.max(0, Math.round(Number(w) || 0));
+        const uu = Math.max(0, Math.round(Number(u) || 0));
+        const total = cc + ww + uu;
+        const pct = total > 0 ? Math.round(((cc * 3 - ww) / (total * 3)) * 100) : null;
+        return { total, pct };
+    }
+
+    function updatePartModalStatsDom() {
+        const pm = state.partModal;
+        const el = document.getElementById('ttm-pm-test-stats');
+        if (!pm || !el) return;
+        const { total, pct } = computeTestStats(pm.correct, pm.wrong, pm.unanswered);
+        if (total <= 0) {
+            el.style.display = 'none';
+            return;
+        }
+        el.style.display = 'flex';
+        el.innerHTML = `<span>مجموع تست: <strong class="ttm-num">${total}</strong></span><span>درصد خالص: <strong class="ttm-num">${pct}%</strong></span>`;
+    }
+
+    function renderPartModal() {
+        let portal = document.getElementById('ttm-part-modal-portal');
+        if (!portal) {
+            portal = document.createElement('section');
+            portal.id = 'ttm-part-modal-portal';
+            portal.setAttribute('role', 'dialog');
+            portal.setAttribute('aria-modal', 'true');
+            portal.setAttribute('aria-label', 'ویرایش پارت');
+            portal.addEventListener('click', handlePartModalClick);
+            portal.addEventListener('input', handlePartModalInput);
+            document.body.appendChild(portal);
+        }
+
+        const pm = state.partModal;
+        if (!pm) {
+            portal.classList.remove('is-open');
+            portal.innerHTML = '';
+            return;
+        }
+
+        const { total, pct } = computeTestStats(pm.correct, pm.wrong, pm.unanswered);
+        const plannedText = pm.plannedTime > 0 ? `برنامه‌ریزی‌شده: ${pm.plannedTime}m` : '';
+
+        portal.innerHTML = `
+            <div class="ttm-backdrop" data-pm-act="close"></div>
+            <div class="ttm-pm-sheet">
+                <div class="ttm-pm-handle" aria-hidden="true"></div>
+                <header class="ttm-pm-head">
+                    <div class="ttm-pm-head-text">
+                        <h3>ویرایش پارت</h3>
+                        <p>${escapeHtml(pm.subtitle || pm.title)}${plannedText ? ` · <span class="ttm-num">${plannedText}</span>` : ''}</p>
+                    </div>
+                    <button type="button" class="ttm-icon-close" data-pm-act="close" aria-label="بستن">${ICONS.x}</button>
+                </header>
+
+                <div class="ttm-pm-body">
+                    ${pm.fromFinish && pm.addedFocusMin > 0 ? `
+                        <div class="ttm-pm-session-pill">
+                            <span>زمان تمرکز این جلسه اضافه شد</span>
+                            <strong class="ttm-num">+${pm.addedFocusMin}m</strong>
+                        </div>
+                    ` : ''}
+
+                    <div>
+                        <label class="ttm-field-label" for="ttm-pm-title">عنوان پارت</label>
+                        <input id="ttm-pm-title" class="ttm-input" type="text" value="${escapeHtml(pm.title)}" placeholder="مثلاً: حسابان — تست فصل 2" data-pm-in="title" />
+                    </div>
+
+                    <div>
+                        <label class="ttm-field-label" for="ttm-pm-realtime">زمان واقعی مطالعه (دقیقه)</label>
+                        <div class="ttm-pm-stepper">
+                            <button type="button" class="ttm-step-btn ttm-num" data-pm-act="step-time" data-delta="-5">-5</button>
+                            <input id="ttm-pm-realtime" class="ttm-input ttm-pm-time-in" type="number" inputmode="numeric" min="0" max="600" value="${pm.realTime}" data-pm-in="realTime" />
+                            <button type="button" class="ttm-step-btn ttm-num" data-pm-act="step-time" data-delta="5">+5</button>
+                        </div>
+                    </div>
+
+                    ${!pm.isNonStudy ? `
+                        <div>
+                            <span class="ttm-field-label">تست‌ها (اختیاری)</span>
+                            <div class="ttm-tests-grid">
+                                <div class="ttm-test-box is-ok">
+                                    <label for="ttm-pm-c">درست</label>
+                                    <input id="ttm-pm-c" type="number" inputmode="numeric" min="0" max="999" value="${pm.correct}" data-pm-in="correct" />
+                                </div>
+                                <div class="ttm-test-box is-bad">
+                                    <label for="ttm-pm-w">غلط</label>
+                                    <input id="ttm-pm-w" type="number" inputmode="numeric" min="0" max="999" value="${pm.wrong}" data-pm-in="wrong" />
+                                </div>
+                                <div class="ttm-test-box">
+                                    <label for="ttm-pm-u">نزده</label>
+                                    <input id="ttm-pm-u" type="number" inputmode="numeric" min="0" max="999" value="${pm.unanswered}" data-pm-in="unanswered" />
+                                </div>
+                            </div>
+                            <div id="ttm-pm-test-stats" class="ttm-tests-summary" style="display:${total > 0 ? 'flex' : 'none'};">
+                                <span>مجموع تست: <strong class="ttm-num">${total}</strong></span>
+                                <span>درصد خالص: <strong class="ttm-num">${pct !== null ? pct : 0}%</strong></span>
+                            </div>
+                        </div>
+                    ` : ''}
+
+                    <div>
+                        <label class="ttm-field-label" for="ttm-pm-note">یادداشت</label>
+                        <textarea id="ttm-pm-note" class="ttm-textarea" placeholder="نکته‌ها، اشکال‌ها یا مبحث باقی‌مانده..." data-pm-in="note">${escapeHtml(pm.note)}</textarea>
+                    </div>
+
+                    <div>
+                        <span class="ttm-field-label">وضعیت پارت</span>
+                        <div class="ttm-segmented-2">
+                            <button type="button" class="ttm-seg-btn ${pm.markDone ? 'is-on' : ''}" data-pm-act="set-done" data-val="1">تکمیل‌شده</button>
+                            <button type="button" class="ttm-seg-btn ${!pm.markDone ? 'is-on' : ''}" data-pm-act="set-done" data-val="0">در حال انجام</button>
+                        </div>
+                    </div>
+
+                    ${pm.error ? `<div class="ttm-error">${escapeHtml(pm.error)}</div>` : ''}
+                </div>
+
+                <footer class="ttm-pm-foot">
+                    <button type="button" class="ttm-btn is-primary" data-pm-act="save-final">${ICONS.check}<span>ذخیره نهایی</span></button>
+                </footer>
+            </div>
+        `;
+        portal.classList.add('is-open');
+    }
+
+    function handlePartModalInput(e) {
+        const el = e.target.closest('[data-pm-in]');
+        if (!el || !state.partModal) return;
+        const field = el.getAttribute('data-pm-in');
+        if (field === 'title') state.partModal.title = el.value;
+        else if (field === 'note') state.partModal.note = el.value;
+        else if (field === 'realTime') state.partModal.realTime = Math.max(0, Math.min(600, Math.round(Number(toEnDigits(el.value)) || 0)));
+        else if (field === 'correct' || field === 'wrong' || field === 'unanswered') {
+            state.partModal[field] = Math.max(0, Math.min(999, Math.round(Number(toEnDigits(el.value)) || 0)));
+            updatePartModalStatsDom();
+        }
+    }
+
+    function handlePartModalClick(e) {
+        const btn = e.target.closest('[data-pm-act]');
+        if (!btn || !state.partModal) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const act = btn.getAttribute('data-pm-act');
+
+        if (act === 'close') {
+            closePartModal();
+        } else if (act === 'step-time') {
+            const d = Number(btn.getAttribute('data-delta')) || 0;
+            state.partModal.realTime = Math.max(0, Math.min(600, (Number(state.partModal.realTime) || 0) + d));
+            const inp = document.getElementById('ttm-pm-realtime');
+            if (inp) inp.value = String(state.partModal.realTime);
+        } else if (act === 'set-done') {
+            state.partModal.markDone = btn.getAttribute('data-val') === '1';
+            renderPartModal();
+        } else if (act === 'save-final') {
+            const res = savePartModalToStorage(state.partModal);
+            if (!res.ok) {
+                state.partModal.error = 'ذخیره‌سازی ناموفق بود؛ حافظه مرورگر را بررسی کن.';
+                renderPartModal();
+                return;
+            }
+            const wasFromFinish = state.partModal.fromFinish;
+            state.partModal = null;
+            if (wasFromFinish && state.lastFinishedInfo) {
+                state.lastFinishedInfo.saved = true;
+                persistSession();
+            }
+            renderPartModal();
+            renderAll();
+            showInlineNotice('پارت با موفقیت ذخیره شد ✓');
+        }
+    }
+
     function updateLiveClockDOM() {
         const root = document.getElementById('ttm-root');
         if (!root || state.status === 'finished') return;
@@ -2423,6 +3114,7 @@
             root.innerHTML = renderMainHtml();
         }
         renderSettingsSheet();
+        renderPartModal();
     }
 
     /* ==================== مدیریت رویدادها ==================== */
@@ -2445,6 +3137,12 @@
             case 'open-settings': state.settingsOpen = true; renderSettingsSheet(); break;
             case 'set-mode-key': switchModePreset(btn.getAttribute('data-mode-key')); break;
             case 'select-part': selectPart(btn.getAttribute('data-part-id')); break;
+            case 'edit-part': openPartModal(btn.getAttribute('data-part-id'), { fromFinish: false }); break;
+            case 'open-finish-modal': {
+                const fin = state.lastFinishedInfo;
+                if (fin) openPartModal(fin.partId, { fromFinish: true, addedFocusMin: Math.max(1, fin.focusMin), fallbackTitle: fin.partTitle });
+                break;
+            }
             case 'toggle-done-parts': state.showCompletedParts = !state.showCompletedParts; renderAll(); break;
             case 'new-session': resetToIdle(); break;
             case 'save-complete': {
@@ -2636,12 +3334,42 @@
         return hasClockDigits && hasTimerControls && hasButtons;
     }
 
+    function isModalOrOverlayElement(el) {
+        if (!el || el.nodeType !== 1) return false;
+        if (el.getAttribute('role') === 'dialog' || el.getAttribute('aria-modal') === 'true') return true;
+        const cls = String(el.className || '');
+        if (/fixed|modal|dialog|overlay/.test(cls)) return true;
+        try {
+            const st = window.getComputedStyle(el);
+            if (st.position === 'fixed') return true;
+        } catch (_) {}
+        const txt = (el.textContent || '');
+        if (/ویرایش\s*پارت|ذخیره\s*نهایی/.test(txt) && txt.length < 1800) return true;
+        return false;
+    }
+
+    function enhanceVuePartModal() {
+        const app = document.getElementById('app');
+        if (!app) return;
+        const fixedNodes = app.querySelectorAll('.fixed, [role="dialog"], [aria-modal="true"]');
+        for (let i = 0; i < fixedNodes.length; i++) {
+            const el = fixedNodes[i];
+            if (!el || el.closest('#ttm-root') || el.classList.contains('ttm-vue-modal-polished')) continue;
+            const txt = (el.textContent || '');
+            if (/ویرایش\s*پارت/.test(txt) && /ذخیره\s*نهایی/.test(txt)) {
+                el.classList.add('ttm-vue-modal-polished');
+                el.classList.remove('ttm-legacy-hidden');
+            }
+        }
+    }
+
     function mountIntoHost(host, hideLegacySiblings) {
         if (!host) return false;
         const root = createRootElement();
+        host.classList.add('ttm-timer-host');
         if (hideLegacySiblings) {
             Array.from(host.children).forEach(child => {
-                if (child !== root && child.id !== 'ttm-root') {
+                if (child !== root && child.id !== 'ttm-root' && !isModalOrOverlayElement(child)) {
                     child.classList.add('ttm-legacy-hidden');
                 }
             });
@@ -2665,8 +3393,9 @@
         if (existingRoot && existingRoot.isConnected) {
             const parent = existingRoot.parentElement;
             if (parent) {
+                parent.classList.add('ttm-timer-host');
                 Array.from(parent.children).forEach(ch => {
-                    if (ch !== existingRoot) ch.classList.add('ttm-legacy-hidden');
+                    if (ch !== existingRoot && !isModalOrOverlayElement(ch)) ch.classList.add('ttm-legacy-hidden');
                 });
             }
             return true;
@@ -2714,6 +3443,7 @@
             renderAll();
         },
         selectPart,
+        openPartModal,
         setNoBreak: flag => {
             state.prefs.noBreak = Boolean(flag);
             savePrefs();
@@ -2747,6 +3477,7 @@
                 requestAnimationFrame(() => {
                     moScheduled = false;
                     tryAutoMount();
+                    enhanceVuePartModal();
                 });
             });
             mo.observe(appEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
@@ -2762,6 +3493,7 @@
 
         window.addEventListener('tilo:queue-part', () => { setTimeout(() => renderAll(), 60); });
         window.addEventListener('tilo:send-to-timer', () => { setTimeout(() => renderAll(), 80); });
+        window.addEventListener('tilo:parts-updated', () => { if (!state.partModal) renderAll(); });
         window.addEventListener('tilo:sync-applied', () => { renderAll(); });
         window.addEventListener('storage', e => { if (!e || e.key === PARTS_KEY) renderAll(); });
 
@@ -2788,10 +3520,15 @@
         window.addEventListener('pagehide', () => { releaseWakeLockSafe(); });
 
         document.addEventListener('keydown', e => {
-            if (e.key === 'Escape' && state.settingsOpen) {
-                e.preventDefault();
-                state.settingsOpen = false;
-                renderSettingsSheet();
+            if (e.key === 'Escape') {
+                if (state.partModal) {
+                    e.preventDefault();
+                    closePartModal();
+                } else if (state.settingsOpen) {
+                    e.preventDefault();
+                    state.settingsOpen = false;
+                    renderSettingsSheet();
+                }
             }
         });
     }
