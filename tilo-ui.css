@@ -1,53 +1,56 @@
 /**
- * tilo | سیستم طراحی آرام (v20 — Deslop + Matte Glass + Calm Motion)
- * -------------------------------------------------------------------
- * - سازگار با index.html (Vue 3) و تمامی ماژول‌های جانبی:
- *   tilo-timer.js / tilo-martell.js / tilo-habits.js / tilo-notes.js / tilo-sync.js
- * - تم شب (پیش‌فرض) و تم روز (body.tilo-theme-day) + چهار رنگ تأکیدی ملایم (data-accent)
- * - موبایل‌اول (لمس ≥44px، safe-area-inset، بدون اسکرول افقی)، اعداد انگلیسی tabular-nums
+ * tilo | سیستم طراحی آرام (v21 — Soft Matte Glass + Overflow Fortress + Calm Motion)
+ * ---------------------------------------------------------------------------------
+ * - سازگار با index.html (Vue 3) و ماژول‌های tilo-timer / tilo-martell / tilo-habits / tilo-notes / tilo-sync
+ * - تم شب (پیش‌فرض) و تم روز (body.tilo-theme-day) + ۴ رنگ تأکیدی ملایم (data-accent)
+ * - موبایل‌اول (360px / 390px verified): بدون سرریز افقی، لمس ≥44px، safe-area-inset
  */
 
-/* ==================== ۱. توکن‌های پایه و تم شب / روز ==================== */
+/* ==================== ۱. توکن‌های رنگی، شیشه‌ای و عمق (شب و روز) ==================== */
 
 :root,
 body.tilo-theme-night {
     --t-font: Vazirmatn, Tahoma, system-ui, -apple-system, sans-serif;
     --t-mono: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 
-    --t-bg: #0c1310;
-    --t-bg-elevated: #141e19;
-    --t-card: #16211c;
-    --t-card-glass: rgba(22, 33, 28, 0.72);
-    --t-card-strong: rgba(24, 36, 30, 0.88);
-    --t-inset: #101915;
-    --t-inset-glass: rgba(13, 21, 17, 0.62);
+    --t-bg: #0a120e;
+    --t-bg-elevated: #121d17;
+    --t-card: #14201a;
+    --t-card-glass: linear-gradient(155deg, rgba(28, 43, 35, 0.68) 0%, rgba(17, 28, 22, 0.56) 100%);
+    --t-card-strong: rgba(19, 30, 24, 0.90);
+    --t-inset: #0f1813;
+    --t-inset-glass: rgba(10, 18, 14, 0.54);
 
-    --t-text: #eef4f0;
-    --t-text-soft: #c7d5cc;
-    --t-muted: #8ea396;
-    --t-border: rgba(196, 224, 208, 0.11);
-    --t-border-strong: rgba(196, 224, 208, 0.20);
-    --t-field-border: rgba(196, 224, 208, 0.20);
-    --t-top-edge: rgba(255, 255, 255, 0.07);
+    --t-text: #eef5f0;
+    --t-text-soft: #c5d4cb;
+    --t-muted: #8ea497;
+    --t-border: rgba(198, 228, 211, 0.12);
+    --t-border-strong: rgba(198, 228, 211, 0.22);
+    --t-field-border: rgba(198, 228, 211, 0.20);
+    --t-top-edge: rgba(255, 255, 255, 0.11);
+    --t-glass-blur: 16px;
 
-    --t-accent: #7ecaa2;
-    --t-accent-solid: #2f694e;
-    --t-accent-hover: #38795b;
-    --t-accent-soft: rgba(126, 202, 162, 0.13);
+    --t-accent: #7ecba2;
+    --t-accent-solid: #2f6b4f;
+    --t-accent-hover: #387c5d;
+    --t-accent-soft: rgba(126, 203, 162, 0.14);
+    --t-accent-ring: rgba(126, 203, 162, 0.28);
     --t-on-accent: #f6fbf8;
 
     --t-warning: #e2bf7d;
-    --t-warning-soft: rgba(226, 191, 125, 0.13);
+    --t-warning-soft: rgba(226, 191, 125, 0.14);
     --t-danger: #ec968e;
-    --t-danger-soft: rgba(236, 150, 142, 0.13);
+    --t-danger-soft: rgba(236, 150, 142, 0.14);
     --t-info: #85b2c7;
-    --t-info-soft: rgba(133, 178, 199, 0.14);
+    --t-info-soft: rgba(133, 178, 199, 0.15);
 
-    --t-overlay: rgba(5, 10, 8, 0.64);
-    --t-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.22);
-    --t-shadow-md: 0 12px 32px rgba(0, 0, 0, 0.30);
-    --t-atmo-1: rgba(54, 128, 92, 0.14);
-    --t-atmo-2: rgba(96, 124, 88, 0.10);
+    --t-overlay: rgba(5, 10, 8, 0.66);
+    --t-shadow-sm: 0 6px 20px rgba(0, 0, 0, 0.24);
+    --t-shadow-md: 0 16px 40px rgba(0, 0, 0, 0.36);
+
+    --t-atmo-1: rgba(52, 146, 100, 0.18);
+    --t-atmo-2: rgba(102, 134, 88, 0.13);
+    --t-atmo-3: rgba(68, 118, 104, 0.09);
 
     --t-radius-sm: 11px;
     --t-radius-md: 15px;
@@ -56,81 +59,97 @@ body.tilo-theme-night {
 }
 
 body.tilo-theme-day {
-    --t-bg: #f1f3ed;
-    --t-bg-elevated: #fafbf7;
+    --t-bg: #ecf0e8;
+    --t-bg-elevated: #f8faf5;
     --t-card: #fcfdf9;
-    --t-card-glass: rgba(252, 253, 249, 0.78);
-    --t-card-strong: rgba(253, 254, 251, 0.94);
-    --t-inset: #e8ece5;
-    --t-inset-glass: rgba(230, 236, 227, 0.66);
+    --t-card-glass: linear-gradient(155deg, rgba(255, 255, 253, 0.80) 0%, rgba(244, 248, 241, 0.66) 100%);
+    --t-card-strong: rgba(253, 254, 250, 0.94);
+    --t-inset: #e3e9df;
+    --t-inset-glass: rgba(224, 232, 220, 0.54);
 
-    --t-text: #19261f;
-    --t-text-soft: #374a40;
-    --t-muted: #5a6d62;
-    --t-border: rgba(25, 38, 31, 0.09);
-    --t-border-strong: rgba(25, 38, 31, 0.16);
-    --t-field-border: rgba(25, 38, 31, 0.18);
-    --t-top-edge: rgba(255, 255, 255, 0.92);
+    --t-text: #18251e;
+    --t-text-soft: #33463c;
+    --t-muted: #566a5f;
+    --t-border: rgba(24, 37, 30, 0.09);
+    --t-border-strong: rgba(24, 37, 30, 0.17);
+    --t-field-border: rgba(24, 37, 30, 0.18);
+    --t-top-edge: rgba(255, 255, 255, 0.96);
+    --t-glass-blur: 14px;
 
-    --t-accent: #256146;
-    --t-accent-solid: #2b654b;
-    --t-accent-hover: #22543d;
-    --t-accent-soft: rgba(43, 101, 75, 0.10);
+    --t-accent: #225e43;
+    --t-accent-solid: #2a654a;
+    --t-accent-hover: #21533c;
+    --t-accent-soft: rgba(42, 101, 74, 0.11);
+    --t-accent-ring: rgba(42, 101, 74, 0.24);
     --t-on-accent: #ffffff;
 
-    --t-warning: #9a6c22;
-    --t-warning-soft: rgba(154, 108, 34, 0.11);
+    --t-warning: #94661d;
+    --t-warning-soft: rgba(148, 102, 29, 0.12);
     --t-danger: #b5453d;
-    --t-danger-soft: rgba(181, 69, 61, 0.10);
-    --t-info: #366a82;
-    --t-info-soft: rgba(54, 106, 130, 0.11);
+    --t-danger-soft: rgba(181, 69, 61, 0.11);
+    --t-info: #31647c;
+    --t-info-soft: rgba(49, 100, 124, 0.12);
 
     --t-overlay: rgba(20, 32, 25, 0.42);
-    --t-shadow-sm: 0 2px 10px rgba(24, 38, 30, 0.05);
-    --t-shadow-md: 0 12px 30px rgba(24, 38, 30, 0.08);
-    --t-atmo-1: rgba(54, 124, 88, 0.10);
-    --t-atmo-2: rgba(130, 148, 104, 0.09);
+    --t-shadow-sm: 0 6px 18px rgba(24, 38, 30, 0.06);
+    --t-shadow-md: 0 16px 36px rgba(24, 38, 30, 0.10);
+
+    --t-atmo-1: rgba(54, 134, 94, 0.13);
+    --t-atmo-2: rgba(132, 152, 102, 0.11);
+    --t-atmo-3: rgba(74, 126, 114, 0.07);
 }
 
-/* چهار رنگ تأکیدی ملایم */
+/* پالت‌های رنگ تأکیدی ملایم */
 body[data-accent="slate"].tilo-theme-night {
-    --t-accent: #82b5d6;
-    --t-accent-solid: #2f5d7c;
-    --t-accent-hover: #386e91;
-    --t-accent-soft: rgba(130, 181, 214, 0.14);
+    --t-accent: #84b8da;
+    --t-accent-solid: #2f5e7d;
+    --t-accent-hover: #397094;
+    --t-accent-soft: rgba(132, 184, 218, 0.14);
+    --t-accent-ring: rgba(132, 184, 218, 0.28);
+    --t-atmo-1: rgba(66, 128, 166, 0.16);
 }
 body[data-accent="slate"].tilo-theme-day {
-    --t-accent: #285675;
-    --t-accent-solid: #2f5d7c;
-    --t-accent-hover: #254b65;
-    --t-accent-soft: rgba(47, 93, 124, 0.10);
+    --t-accent: #275574;
+    --t-accent-solid: #2f5e7d;
+    --t-accent-hover: #244a63;
+    --t-accent-soft: rgba(47, 94, 125, 0.11);
+    --t-accent-ring: rgba(47, 94, 125, 0.24);
+    --t-atmo-1: rgba(58, 116, 152, 0.11);
 }
 body[data-accent="olive"].tilo-theme-night {
-    --t-accent: #b2c598;
-    --t-accent-solid: #556649;
-    --t-accent-hover: #637755;
-    --t-accent-soft: rgba(178, 197, 152, 0.14);
+    --t-accent: #b3c799;
+    --t-accent-solid: #556749;
+    --t-accent-hover: #637855;
+    --t-accent-soft: rgba(179, 199, 153, 0.14);
+    --t-accent-ring: rgba(179, 199, 153, 0.28);
+    --t-atmo-1: rgba(116, 142, 92, 0.17);
 }
 body[data-accent="olive"].tilo-theme-day {
-    --t-accent: #47583c;
-    --t-accent-solid: #556649;
-    --t-accent-hover: #44533a;
-    --t-accent-soft: rgba(85, 102, 73, 0.11);
+    --t-accent: #46573b;
+    --t-accent-solid: #556749;
+    --t-accent-hover: #435239;
+    --t-accent-soft: rgba(85, 103, 73, 0.11);
+    --t-accent-ring: rgba(85, 103, 73, 0.24);
+    --t-atmo-1: rgba(110, 134, 88, 0.12);
 }
 body[data-accent="amber"].tilo-theme-night {
-    --t-accent: #e0bd82;
+    --t-accent: #e1be84;
     --t-accent-solid: #876332;
-    --t-accent-hover: #9a723b;
-    --t-accent-soft: rgba(224, 189, 130, 0.14);
+    --t-accent-hover: #9b723b;
+    --t-accent-soft: rgba(225, 190, 132, 0.14);
+    --t-accent-ring: rgba(225, 190, 132, 0.28);
+    --t-atmo-1: rgba(164, 124, 66, 0.15);
 }
 body[data-accent="amber"].tilo-theme-day {
-    --t-accent: #7a5724;
+    --t-accent: #785522;
     --t-accent-solid: #876332;
-    --t-accent-hover: #6f5027;
+    --t-accent-hover: #6d4f26;
     --t-accent-soft: rgba(135, 99, 50, 0.11);
+    --t-accent-ring: rgba(135, 99, 50, 0.24);
+    --t-atmo-1: rgba(156, 118, 62, 0.11);
 }
 
-/* ==================== ۲. پایه صفحه، پس‌زمینه آرام و تایپوگرافی ==================== */
+/* ==================== ۲. پایه صفحه، عمق محیطی و ایمنی سراسری Overflow ==================== */
 
 *, *::before, *::after {
     box-sizing: border-box;
@@ -139,6 +158,9 @@ body[data-accent="amber"].tilo-theme-day {
 html, body {
     margin: 0;
     padding: 0;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
     font-family: var(--t-font);
     background-color: var(--t-bg);
     color: var(--t-text);
@@ -148,10 +170,42 @@ html, body {
 
 body {
     background-image:
-        radial-gradient(ellipse 74% 44% at 86% 6%, var(--t-atmo-1), transparent 72%),
-        radial-gradient(ellipse 62% 38% at 12% 94%, var(--t-atmo-2), transparent 70%);
+        radial-gradient(ellipse 76% 42% at 88% 4%, var(--t-atmo-1), transparent 72%),
+        radial-gradient(ellipse 68% 40% at 10% 92%, var(--t-atmo-2), transparent 70%),
+        radial-gradient(ellipse 52% 34% at 48% 44%, var(--t-atmo-3), transparent 74%);
     background-attachment: fixed;
-    transition: background-color 0.25s var(--t-ease), color 0.22s var(--t-ease);
+    transition: background-color 0.24s var(--t-ease), color 0.2s var(--t-ease);
+}
+
+#app {
+    width: 100%;
+    max-width: 80rem;
+    overflow-x: hidden;
+}
+
+#app > main {
+    min-width: 0;
+    width: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+}
+
+/* قفل سراسری سرریز برای تمام فرزندان flex و grid (تضمین بدون بیرون‌زدگی در 360px و 390px) */
+#app .soft-card,
+#app .soft-card > *,
+#app .grid > *,
+#app .flex > *,
+#app .tilo-list-row > *,
+#app .tilo-stat-card,
+#app .tilo-an-kpi,
+#app .tilo-rep-stat,
+#app .tilo-rep-day-head > *,
+#app .tilo-rep-part-row > *,
+#app .tilo-hero-top > *,
+#app .tilo-streak-main > * {
+    min-width: 0;
 }
 
 button, input, select, textarea {
@@ -169,124 +223,177 @@ button, input, select, textarea {
     word-break: break-word;
 }
 
-/* اسکرول‌بار آرام */
-main::-webkit-scrollbar,
-.tilo-dropdown-panel::-webkit-scrollbar {
-    width: 5px;
-    height: 5px;
+.tilo-clamp-2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
 }
-main::-webkit-scrollbar-thumb,
-.tilo-dropdown-panel::-webkit-scrollbar-thumb {
+
+/* اسکرول‌بار آرام */
+#app > main::-webkit-scrollbar,
+.tilo-dropdown-panel::-webkit-scrollbar,
+.tilo-scroll-list::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+}
+#app > main::-webkit-scrollbar-thumb,
+.tilo-dropdown-panel::-webkit-scrollbar-thumb,
+.tilo-scroll-list::-webkit-scrollbar-thumb {
     background: var(--t-border-strong);
     border-radius: 999px;
 }
-main::-webkit-scrollbar-track {
+#app > main::-webkit-scrollbar-track {
     background: transparent;
 }
 
-/* ==================== ۳. سطوح، دکمه‌ها، ورودی‌ها و سازگاری کامل تم روز ==================== */
+/* ==================== ۳. سطوح Matte Glass، دکمه‌ها، ورودی‌ها و رفع تداخل Tailwind ==================== */
 
-.soft-card {
+#app .soft-card {
     background: var(--t-card-glass);
     border: 1px solid var(--t-border);
     border-radius: var(--t-radius-lg);
     box-shadow: inset 0 1px 0 var(--t-top-edge), var(--t-shadow-sm);
-    backdrop-filter: blur(12px) saturate(112%);
-    -webkit-backdrop-filter: blur(12px) saturate(112%);
+    backdrop-filter: blur(var(--t-glass-blur)) saturate(126%);
+    -webkit-backdrop-filter: blur(var(--t-glass-blur)) saturate(126%);
+    overflow-wrap: anywhere;
 }
 @supports not (backdrop-filter: blur(1px)) {
-    .soft-card { background: var(--t-card); }
+    #app .soft-card { background: var(--t-card); }
 }
 
-.btn-calm {
+#app .tilo-card-pad {
+    padding: 16px;
+}
+@media (min-width: 640px) {
+    #app .tilo-card-pad { padding: 20px; }
+}
+
+#app .tilo-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+#app .tilo-section-title {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 800;
+    color: var(--t-text);
+    line-height: 1.4;
+}
+#app .tilo-section-sub {
+    margin: 3px 0 0;
+    font-size: 11.5px;
+    color: var(--t-muted);
+    line-height: 1.6;
+}
+
+#app .tilo-inset-panel {
+    padding: 13px 14px;
+    border-radius: 15px;
+    border: 1px solid var(--t-border);
+    background: var(--t-inset-glass);
+}
+
+#app .btn-calm,
+.tilo-modal-card .btn-calm,
+.tilo-onboard-card .btn-calm {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 7px;
     min-height: 44px;
-    padding: 0 16px;
+    max-width: 100%;
+    padding: 8px 15px;
     border-radius: var(--t-radius-md);
     border: 1px solid transparent;
     font-size: 13px;
     font-weight: 800;
+    line-height: 1.35;
+    text-align: center;
     cursor: pointer;
     touch-action: manipulation;
     transition: transform 0.16s var(--t-ease), background-color 0.18s var(--t-ease), border-color 0.18s ease, opacity 0.16s ease;
 }
-.btn-calm:active { transform: scale(0.98); }
-.btn-calm:disabled { opacity: 0.48; cursor: default; transform: none; }
+#app .btn-calm:active { transform: scale(0.98); }
+#app .btn-calm:disabled { opacity: 0.48; cursor: default; transform: none; }
 
-.btn-calm.bg-primary,
-.tilo-btn-primary {
+#app .btn-calm.bg-primary,
+#app .tilo-btn-primary {
     background: var(--t-accent-solid) !important;
     color: var(--t-on-accent) !important;
-    border-color: rgba(255, 255, 255, 0.10);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 16px rgba(0, 0, 0, 0.18);
+    border-color: rgba(255, 255, 255, 0.12) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 6px 18px rgba(0, 0, 0, 0.20);
 }
-.btn-calm.bg-primary:hover,
-.tilo-btn-primary:hover {
+#app .btn-calm.bg-primary:hover,
+#app .tilo-btn-primary:hover {
     background: var(--t-accent-hover) !important;
 }
 
-.btn-calm.bg-slate-800,
-.tilo-btn-secondary {
-    background: var(--t-inset) !important;
+#app .btn-calm.bg-slate-800,
+#app .tilo-btn-secondary {
+    background: var(--t-inset-glass) !important;
     color: var(--t-text) !important;
     border-color: var(--t-border-strong) !important;
+    box-shadow: inset 0 1px 0 var(--t-top-edge);
 }
-.btn-calm.bg-slate-800:hover,
-.tilo-btn-secondary:hover {
+#app .btn-calm.bg-slate-800:hover,
+#app .tilo-btn-secondary:hover {
     border-color: var(--t-accent) !important;
 }
 
-.btn-calm.bg-roseSoft {
+#app .btn-calm.bg-roseSoft {
     background: var(--t-danger-soft) !important;
     color: var(--t-danger) !important;
-    border-color: rgba(236, 150, 142, 0.28) !important;
+    border-color: rgba(236, 150, 142, 0.30) !important;
 }
 
-.input-calm {
+#app .input-calm {
     width: 100%;
+    max-width: 100%;
     min-height: 44px;
     padding: 10px 13px;
     border-radius: 13px;
     border: 1px solid var(--t-field-border);
-    background: var(--t-inset);
+    background: var(--t-inset-glass);
     color: var(--t-text);
     font-size: 13.5px;
     font-weight: 600;
     outline: none;
     transition: border-color 0.18s var(--t-ease), box-shadow 0.18s var(--t-ease);
 }
-.input-calm::placeholder {
+#app .input-calm::placeholder {
     color: var(--t-muted);
     opacity: 0.78;
 }
-.input-calm:focus {
+#app .input-calm:focus {
     border-color: var(--t-accent);
     box-shadow: 0 0 0 3px var(--t-accent-soft);
 }
-textarea.input-calm {
+#app textarea.input-calm {
     min-height: 82px;
     line-height: 1.75;
     resize: vertical;
 }
-select.input-calm {
+#app select.input-calm {
     cursor: pointer;
+    background-color: var(--t-inset);
 }
-input[type="number"].input-calm {
+#app input[type="number"].input-calm {
     direction: ltr;
     font-variant-numeric: tabular-nums;
 }
 @media (max-width: 767px) {
-    .input-calm { font-size: 16px; }
+    #app .input-calm { font-size: 16px; }
 }
 
 input[type="checkbox"] {
     accent-color: var(--t-accent-solid);
 }
 
-.tilo-field-label {
+#app .tilo-field-label {
     display: block;
     font-size: 11.5px;
     font-weight: 700;
@@ -294,7 +401,7 @@ input[type="checkbox"] {
     margin-bottom: 6px;
 }
 
-.tilo-link-btn {
+#app .tilo-link-btn {
     border: none;
     background: transparent;
     color: var(--t-accent);
@@ -304,20 +411,22 @@ input[type="checkbox"] {
     min-height: 36px;
     padding: 4px 8px;
     border-radius: 9px;
+    flex-shrink: 0;
     transition: background-color 0.15s ease;
 }
-.tilo-link-btn:hover { background: var(--t-accent-soft); }
+#app .tilo-link-btn:hover { background: var(--t-accent-soft); }
 
-.tilo-chip {
+#app .tilo-chip {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 5px;
-    min-height: 36px;
+    min-height: 38px;
+    max-width: 100%;
     padding: 0 12px;
     border-radius: 11px;
     border: 1px solid var(--t-border-strong);
-    background: var(--t-inset);
+    background: var(--t-inset-glass);
     color: var(--t-text-soft);
     font-size: 12px;
     font-weight: 700;
@@ -326,17 +435,18 @@ input[type="checkbox"] {
     font-variant-numeric: tabular-nums;
     transition: background-color 0.16s var(--t-ease), border-color 0.16s ease, color 0.16s ease, transform 0.14s var(--t-ease);
 }
-.tilo-chip:active { transform: scale(0.96); }
-.tilo-chip.active,
-.tilo-chip.is-active {
+#app .tilo-chip:active { transform: scale(0.96); }
+#app .tilo-chip.active,
+#app .tilo-chip.is-active {
     background: var(--t-accent-soft);
     border-color: var(--t-accent);
     color: var(--t-accent);
 }
 
-.tilo-tag {
+#app .tilo-tag {
     display: inline-flex;
     align-items: center;
+    max-width: 100%;
     height: 22px;
     padding: 0 8px;
     border-radius: 999px;
@@ -345,10 +455,35 @@ input[type="checkbox"] {
     font-size: 10.5px;
     font-weight: 800;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
-/* هماهنگ‌سازی کلاس‌های کمکی Tailwind با تم روز و شب */
-body.tilo-theme-day #app .text-white { color: var(--t-text) !important; }
+#app .tilo-icon-action {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--t-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    touch-action: manipulation;
+    flex-shrink: 0;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+#app .tilo-icon-action:hover {
+    background: var(--t-inset);
+    color: var(--t-text);
+}
+#app .tilo-icon-action.is-danger { color: var(--t-danger); }
+#app .tilo-icon-action.is-danger:hover { background: var(--t-danger-soft); color: var(--t-danger); }
+
+/* خنثی‌سازی کامل تعارض‌های رنگ Tailwind در تم روز و شب */
+body.tilo-theme-day #app .text-white,
+body.tilo-theme-day #app .hover\:text-white:hover { color: var(--t-text) !important; }
 body.tilo-theme-day #app .text-slate-200,
 body.tilo-theme-day #app .text-slate-300 { color: var(--t-text-soft) !important; }
 body.tilo-theme-day #app .text-slate-400 { color: var(--t-muted) !important; }
@@ -356,47 +491,76 @@ body.tilo-theme-day #app .border-slate-800,
 body.tilo-theme-day #app .border-slate-700,
 body.tilo-theme-day #app .border-slate-800\/80 { border-color: var(--t-border) !important; }
 body.tilo-theme-day #app .bg-slate-900\/60,
-body.tilo-theme-day #app .bg-slate-900\/90 { background-color: var(--t-inset) !important; }
-body.tilo-theme-day #app .text-sage { color: var(--t-accent) !important; }
+body.tilo-theme-day #app .bg-slate-900\/90,
+body.tilo-theme-day #app .bg-slate-800 { background-color: var(--t-inset-glass) !important; }
+body.tilo-theme-day #app .text-sage,
+body.tilo-theme-day #app .text-primarySoft { color: var(--t-accent) !important; }
 body.tilo-theme-day #app .text-roseSoft { color: var(--t-danger) !important; }
 body.tilo-theme-day #app .text-amberSoft { color: var(--t-warning) !important; }
 
-body.tilo-theme-night #app .text-sage { color: var(--t-accent) !important; }
+body.tilo-theme-night #app .text-white { color: var(--t-text) !important; }
+body.tilo-theme-night #app .text-slate-200,
+body.tilo-theme-night #app .text-slate-300 { color: var(--t-text-soft) !important; }
+body.tilo-theme-night #app .text-slate-400 { color: var(--t-muted) !important; }
+body.tilo-theme-night #app .border-slate-800,
+body.tilo-theme-night #app .border-slate-700 { border-color: var(--t-border) !important; }
+body.tilo-theme-night #app .bg-slate-900\/60,
+body.tilo-theme-night #app .bg-slate-900\/90 { background-color: var(--t-inset-glass) !important; }
+body.tilo-theme-night #app .text-sage,
+body.tilo-theme-night #app .text-primarySoft { color: var(--t-accent) !important; }
 body.tilo-theme-night #app .text-roseSoft { color: var(--t-danger) !important; }
 body.tilo-theme-night #app .text-amberSoft { color: var(--t-warning) !important; }
-body.tilo-theme-night #app .text-primarySoft { color: var(--t-accent) !important; }
-body.tilo-theme-day #app .text-primarySoft { color: var(--t-accent) !important; }
 
-/* ==================== ۴. پوسته ناوبری (نوار پایین موبایل + سایدبار دسکتاپ) ==================== */
+/* ==================== ۴. ناوبری اصلی (نوار پایین موبایل + سایدبار دسکتاپ) ==================== */
 
 #app > nav.soft-card {
     background: var(--t-card-strong);
-    border-color: var(--t-border);
-    box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.22);
+    border: none;
+    border-top: 1px solid var(--t-border-strong);
+    box-shadow: inset 0 1px 0 var(--t-top-edge), 0 -10px 30px rgba(0, 0, 0, 0.24);
     border-radius: 20px 20px 0 0;
     padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
-    gap: 2px;
+    gap: 4px;
+    backdrop-filter: blur(18px) saturate(130%);
+    -webkit-backdrop-filter: blur(18px) saturate(130%);
 }
 
 #app > nav.soft-card > button {
+    flex: 1 1 0;
+    min-width: 0;
     min-height: 48px;
-    min-width: 54px;
+    padding: 6px 4px;
     border: 1px solid transparent;
     border-radius: 13px;
     background: transparent;
     color: var(--t-muted);
     cursor: pointer;
     touch-action: manipulation;
-    transition: background-color 0.18s var(--t-ease), color 0.18s ease, transform 0.14s var(--t-ease);
+    transition: background-color 0.18s var(--t-ease), color 0.18s ease, border-color 0.18s ease, transform 0.14s var(--t-ease);
 }
 #app > nav.soft-card > button:active { transform: scale(0.95); }
 #app > nav.soft-card > button.tilo-nav-active {
     background: var(--t-accent-soft) !important;
     color: var(--t-accent) !important;
-    border-color: rgba(126, 202, 162, 0.18);
+    border-color: var(--t-accent-ring);
 }
-body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
-    border-color: rgba(43, 101, 75, 0.18);
+
+.tilo-nav-ico {
+    width: 20px;
+    height: 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+}
+.tilo-nav-label {
+    font-size: 10.5px;
+    line-height: 1.25;
+    margin-top: 3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
 }
 
 .tilo-brand-mark {
@@ -410,21 +574,21 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
     flex: none;
 }
 
 .tilo-nav-badge {
     position: absolute;
-    top: 4px;
-    right: 6px;
-    min-width: 18px;
-    height: 18px;
+    top: 3px;
+    right: calc(50% - 20px);
+    min-width: 17px;
+    height: 17px;
     padding: 0 5px;
     border-radius: 999px;
     background: var(--t-accent-solid);
     color: var(--t-on-accent);
-    font-size: 10px;
+    font-size: 9.5px;
     font-weight: 800;
     display: inline-flex;
     align-items: center;
@@ -432,9 +596,19 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     font-variant-numeric: tabular-nums;
 }
 
+.tilo-nav-live-dot {
+    position: absolute;
+    top: 6px;
+    right: calc(50% - 14px);
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--t-accent);
+}
+
 @media (min-width: 768px) {
     #app > nav.soft-card {
-        width: 246px;
+        width: 244px;
         flex: none;
         border-radius: 0;
         border-top: none;
@@ -445,13 +619,22 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
         background: var(--t-card-glass);
     }
     #app > nav.soft-card > button {
+        flex: none;
         width: 100%;
         justify-content: flex-start;
         gap: 11px;
         padding: 10px 13px;
         min-height: 44px;
     }
+    .tilo-nav-label {
+        font-size: 13px;
+        margin-top: 0;
+    }
     .tilo-nav-badge {
+        position: static;
+        margin-inline-start: auto;
+    }
+    .tilo-nav-live-dot {
         position: static;
         margin-inline-start: auto;
     }
@@ -463,11 +646,34 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
     max-width: 56rem;
-    margin: 0 auto 18px;
-    padding: 2px 2px 14px;
+    margin: 0 auto 16px;
+    padding: 2px 2px 12px;
     border-bottom: 1px solid var(--t-border);
+}
+.tilo-page-header-meta {
+    min-width: 0;
+    flex: 1;
+}
+.tilo-page-title {
+    margin: 0;
+    font-size: clamp(17px, 4.6vw, 21px);
+    font-weight: 800;
+    color: var(--t-text);
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.tilo-page-date {
+    margin: 2px 0 0;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--t-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .tilo-theme-switch-btn {
@@ -480,14 +686,16 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex: none;
     cursor: pointer;
     touch-action: manipulation;
+    box-shadow: inset 0 1px 0 var(--t-top-edge);
     transition: transform 0.16s var(--t-ease), border-color 0.16s ease, background-color 0.16s ease;
 }
 .tilo-theme-switch-btn:hover { border-color: var(--t-accent); }
 .tilo-theme-switch-btn:active { transform: scale(0.94); }
 
-/* ==================== ۶. توست و منوی «بیشتر» ==================== */
+/* ==================== ۶. توست و شیت «بیشتر» ==================== */
 
 .tilo-toast {
     position: fixed;
@@ -505,8 +713,8 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     font-size: 12.5px;
     font-weight: 700;
     text-align: center;
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
     animation: tiloFadeUp 0.2s var(--t-ease);
 }
 @media (min-width: 768px) {
@@ -518,6 +726,8 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     inset: 0;
     z-index: 100020;
     background: var(--t-overlay);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
     display: flex;
     align-items: flex-end;
     justify-content: center;
@@ -531,12 +741,12 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     width: 100%;
     max-width: 420px;
     padding: 16px 16px calc(18px + env(safe-area-inset-bottom, 0px));
-    border-radius: 22px 22px 0 0;
-    background: var(--t-card-strong);
+    border-radius: 22px 22px 0 0 !important;
+    background: var(--t-card-strong) !important;
     animation: tiloSheetUp 0.22s var(--t-ease);
 }
 @media (min-width: 768px) {
-    .tilo-more-sheet { border-radius: 20px; padding: 18px; }
+    .tilo-more-sheet { border-radius: 20px !important; padding: 18px; }
 }
 .tilo-more-item {
     width: 100%;
@@ -555,7 +765,7 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     text-align: right;
     transition: background-color 0.16s ease, border-color 0.16s ease;
 }
-.tilo-more-item:hover { background: var(--t-inset); }
+.tilo-more-item:hover { background: var(--t-inset-glass); }
 .tilo-more-item.is-active {
     background: var(--t-accent-soft);
     border-color: var(--t-accent);
@@ -569,8 +779,8 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     inset: 0;
     z-index: 100050;
     background: var(--t-overlay);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -584,14 +794,15 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     background: var(--t-card-strong);
     border: 1px solid var(--t-border-strong);
     border-radius: 24px;
-    padding: 22px 20px;
-    box-shadow: var(--t-shadow-md);
+    padding: 22px 18px;
+    box-shadow: inset 0 1px 0 var(--t-top-edge), var(--t-shadow-md);
     animation: tiloSheetUp 0.24s var(--t-ease);
 }
 .tilo-onboard-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     margin-bottom: 10px;
 }
 .tilo-onboard-step {
@@ -636,7 +847,7 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     padding: 13px 14px;
     border-radius: 15px;
     border: 1px solid var(--t-border-strong);
-    background: var(--t-inset);
+    background: var(--t-inset-glass);
     text-align: right;
     cursor: pointer;
     display: flex;
@@ -656,7 +867,7 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     padding: 8px 10px;
     border-radius: 12px;
     border: 1px solid var(--t-border-strong);
-    background: var(--t-inset);
+    background: var(--t-inset-glass);
     color: var(--t-text-soft);
     font-size: 12.5px;
     font-weight: 700;
@@ -672,7 +883,7 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     padding: 13px 14px;
     border-radius: 14px;
     border: 1px solid var(--t-border);
-    background: var(--t-inset);
+    background: var(--t-inset-glass);
     font-size: 12.5px;
     line-height: 1.9;
     color: var(--t-muted);
@@ -684,38 +895,43 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     margin-top: 20px;
 }
 
-/* ==================== ۸. تب امروز (Hero Hub، زنجیره، آمار، صف، نمودار، گزارش) ==================== */
+/* ==================== ۸. تب امروز (Hero، استریک یک‌خطی، KPI، صف و انجام‌شده) ==================== */
 
 .tilo-hero-today {
-    padding: 18px;
+    padding: 18px 16px;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 13px;
+}
+@media (min-width: 640px) {
+    .tilo-hero-today { padding: 20px; }
 }
 .tilo-hero-top {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
+    gap: 10px;
 }
 .tilo-today-strip-text {
     font-size: 14px;
     font-weight: 800;
     color: var(--t-text);
     line-height: 1.5;
+    overflow-wrap: anywhere;
 }
 .tilo-hero-goal {
-    margin-top: 3px;
+    margin: 4px 0 0;
     font-size: 12px;
     color: var(--t-muted);
     line-height: 1.6;
+    overflow-wrap: anywhere;
 }
 .tilo-goal-pill {
     flex: none;
     padding: 5px 11px;
     border-radius: 999px;
     background: var(--t-accent-soft);
+    border: 1px solid var(--t-accent-ring);
     color: var(--t-accent);
     font-size: 12px;
     font-weight: 800;
@@ -735,10 +951,13 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
 }
 .tilo-hero-actions {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: 10px;
+}
+.tilo-hero-primary-btn {
+    width: 100%;
+    min-height: 48px !important;
+    font-size: 14px !important;
 }
 .tilo-quick-group {
     display: flex;
@@ -746,15 +965,40 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     gap: 6px;
     flex-wrap: wrap;
 }
+.tilo-quick-group .tilo-chip {
+    flex: 1 1 auto;
+    min-width: 78px;
+    white-space: nowrap;
+}
+@media (min-width: 640px) {
+    .tilo-hero-actions {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+    }
+    .tilo-hero-primary-btn {
+        width: auto;
+        min-width: 164px;
+    }
+    .tilo-quick-group .tilo-chip { flex: none; }
+}
 
-/* کارت زنجیره مطالعه (Streak) */
-.tilo-streak-card { padding: 14px 16px; }
+/* کارت زنجیره مطالعه (استریک یک‌خطی ثابت در 360px تا دسکتاپ) */
+.tilo-streak-card {
+    padding: 15px 16px;
+}
 .tilo-streak-main {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: 12px;
+}
+@media (min-width: 680px) {
+    .tilo-streak-main {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 18px;
+    }
 }
 .tilo-streak-head {
     display: flex;
@@ -772,6 +1016,7 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     font-weight: 800;
     padding: 3px 9px;
     border-radius: 999px;
+    white-space: nowrap;
 }
 .tilo-streak-badge.is-done {
     background: var(--t-accent-soft);
@@ -785,52 +1030,114 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     margin: 4px 0 0;
     font-size: 11.5px;
     color: var(--t-muted);
+    line-height: 1.6;
 }
 .tilo-streak-sub strong { color: var(--t-text); }
+
+/* ردیف ۷ روزه افقی ثابت با چیپ‌های هم‌اندازه (هرگز عمودی نمی‌شکند) */
 .tilo-streak-week {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    direction: ltr;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 5px;
+    width: 100%;
+    direction: rtl;
+}
+@media (min-width: 680px) {
+    .tilo-streak-week {
+        width: 280px;
+        flex: none;
+    }
 }
 .tilo-streak-day {
+    height: 46px;
+    min-width: 0;
+    padding: 4px 2px;
+    border-radius: 12px;
+    border: 1px solid var(--t-border);
+    background: var(--t-inset-glass);
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
+    justify-content: center;
+    gap: 5px;
+    overflow: hidden;
+    transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+.tilo-streak-day.is-active {
+    background: var(--t-accent-soft);
+    border-color: var(--t-accent-ring);
+}
+.tilo-streak-day.is-today {
+    border-color: var(--t-accent);
 }
 .tilo-streak-dot {
-    width: 12px;
-    height: 12px;
+    width: 9px;
+    height: 9px;
     border-radius: 50%;
-    background: var(--t-inset);
-    border: 1.5px solid var(--t-border-strong);
-    transition: background-color 0.2s var(--t-ease), border-color 0.2s ease;
+    background: var(--t-border-strong);
+    flex: none;
+    transition: background-color 0.2s var(--t-ease);
 }
 .tilo-streak-dot.is-active {
     background: var(--t-accent);
-    border-color: var(--t-accent);
 }
 .tilo-streak-dot.is-today:not(.is-active) {
-    border-color: var(--t-accent);
-    box-shadow: 0 0 0 3px var(--t-accent-soft);
+    background: transparent;
+    border: 2px solid var(--t-accent);
 }
 .tilo-streak-dlbl {
-    font-size: 10px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1;
     color: var(--t-muted);
+    white-space: nowrap;
+}
+.tilo-streak-day.is-active .tilo-streak-dlbl,
+.tilo-streak-day.is-today .tilo-streak-dlbl {
+    color: var(--t-text);
 }
 
-/* کارت‌های آمار */
-.tilo-stat-card {
-    padding: 15px 16px;
+/* کارت‌های KPI بدون سرریز روی موبایل 360px */
+.tilo-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+@media (min-width: 1024px) {
+    .tilo-stat-grid.is-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .tilo-stat-grid.is-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+#app .tilo-stat-card {
+    padding: 14px 13px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
+    gap: 4px;
+}
+.tilo-stat-label {
+    margin: 0;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--t-muted);
+    line-height: 1.4;
 }
 .tilo-stat-value {
+    margin: 4px 0 0;
+    font-size: clamp(15px, 4.2vw, 19px);
+    font-weight: 800;
+    line-height: 1.35;
+    color: var(--t-text);
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.3px;
+    overflow-wrap: anywhere;
+}
+.tilo-stat-value.is-accent { color: var(--t-accent); }
+.tilo-stat-sub {
+    margin: 2px 0 0;
+    font-size: 11px;
+    color: var(--t-muted);
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
 }
 
 /* ردیف لیست‌ها و وضعیت خالی */
@@ -839,7 +1146,7 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 11px 13px;
+    padding: 11px 12px;
     border-radius: 14px;
     border: 1px solid var(--t-border);
     background: var(--t-inset-glass);
@@ -847,9 +1154,27 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
 }
 .tilo-list-row:hover { border-color: var(--t-border-strong); }
 
+.tilo-row-title {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--t-text);
+    line-height: 1.45;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tilo-row-sub {
+    margin: 2px 0 0;
+    font-size: 11.5px;
+    color: var(--t-muted);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
 .tilo-empty-box {
     text-align: center;
-    padding: 22px 14px;
+    padding: 20px 14px;
     border-radius: 14px;
     border: 1px dashed var(--t-border-strong);
     background: var(--t-inset-glass);
@@ -858,18 +1183,18 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
 .tilo-dropdown-panel {
     max-height: 290px;
     overflow-y: auto;
-    background: var(--t-card-strong);
-    box-shadow: var(--t-shadow-md);
+    background: var(--t-card-strong) !important;
+    box-shadow: var(--t-shadow-md) !important;
 }
 
 /* ==================== ۹. نمودار روند مطالعه و گزارش مشاور ==================== */
 
 .tilo-an-kpi-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
 }
-@media (max-width: 520px) {
+@media (max-width: 560px) {
     .tilo-an-kpi-grid { grid-template-columns: 1fr; }
 }
 .tilo-an-kpi {
@@ -882,22 +1207,23 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     gap: 2px;
 }
 .tilo-an-kpi-lbl { font-size: 11px; color: var(--t-muted); font-weight: 700; }
-.tilo-an-kpi-val { font-size: 14.5px; font-weight: 800; color: var(--t-text); font-variant-numeric: tabular-nums; }
+.tilo-an-kpi-val { font-size: 14.5px; font-weight: 800; color: var(--t-text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .tilo-an-kpi.is-max .tilo-an-kpi-val { color: var(--t-accent); }
 .tilo-an-kpi.is-min .tilo-an-kpi-val { color: var(--t-warning); }
-.tilo-an-kpi-sub { font-size: 10.5px; color: var(--t-muted); }
+.tilo-an-kpi-sub { font-size: 10.5px; color: var(--t-muted); overflow-wrap: anywhere; }
 
 .tilo-chart-shell {
     position: relative;
-    padding: 14px 8px 6px;
+    padding: 16px 6px 6px;
     border-radius: 15px;
     border: 1px solid var(--t-border);
     background: var(--t-inset-glass);
+    overflow: hidden;
 }
 .tilo-chart-avg-line {
     position: absolute;
-    left: 10px;
-    right: 10px;
+    left: 8px;
+    right: 8px;
     border-top: 1px dashed var(--t-border-strong);
     pointer-events: none;
     z-index: 1;
@@ -917,18 +1243,19 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
 .tilo-trend-bars {
     display: grid;
     grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-    gap: 6px;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 4px;
     align-items: end;
     position: relative;
     z-index: 2;
 }
-.tilo-trend-bars.is-dense { gap: 3px; }
+.tilo-trend-bars.is-dense { gap: 2px; }
 .tilo-trend-col {
+    min-width: 0;
     border: 1px solid transparent;
     border-radius: 10px;
     background: transparent;
-    padding: 4px 2px;
+    padding: 4px 1px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -939,22 +1266,23 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
 }
 .tilo-trend-col.is-selected {
     background: var(--t-accent-soft);
-    border-color: rgba(126, 202, 162, 0.28);
+    border-color: var(--t-accent-ring);
 }
 .tilo-trend-val {
-    font-size: 10px;
+    font-size: 9.5px;
     font-weight: 700;
     color: var(--t-muted);
     font-variant-numeric: tabular-nums;
     direction: ltr;
+    white-space: nowrap;
 }
-.tilo-trend-bars.is-dense .tilo-trend-val { font-size: 8.5px; }
+.tilo-trend-bars.is-dense .tilo-trend-val { font-size: 8px; }
 .tilo-trend-track {
     width: 100%;
-    max-width: 22px;
-    height: 96px;
+    max-width: 20px;
+    height: 92px;
     border-radius: 999px;
-    background: rgba(128, 128, 128, 0.11);
+    background: rgba(128, 128, 128, 0.12);
     display: flex;
     align-items: flex-end;
     overflow: hidden;
@@ -966,15 +1294,19 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     opacity: 0.72;
     transition: height 0.28s var(--t-ease);
 }
-.tilo-trend-fill.is-today { opacity: 1; background: var(--t-accent); }
+.tilo-trend-fill.is-today,
 .tilo-trend-fill.is-max { opacity: 1; background: var(--t-accent); }
-.tilo-trend-fill.is-min { background: var(--t-warning); opacity: 0.82; }
+.tilo-trend-fill.is-min { background: var(--t-warning); opacity: 0.84; }
 .tilo-trend-lbl {
     font-size: 10px;
     font-weight: 700;
     color: var(--t-muted);
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
 }
+.tilo-trend-bars.is-dense .tilo-trend-lbl { font-size: 8.5px; }
 
 .tilo-an-detail-bar {
     padding: 11px 13px;
@@ -1009,6 +1341,7 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
 }
 .tilo-an-legend {
     display: flex;
+    flex-wrap: wrap;
     gap: 14px;
     font-size: 11px;
     color: var(--t-muted);
@@ -1037,11 +1370,11 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
 /* آرشیو و گزارش مشاور */
 .tilo-rep-summary {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
 }
 @media (min-width: 640px) {
-    .tilo-rep-summary { grid-template-columns: repeat(4, 1fr); }
+    .tilo-rep-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 .tilo-rep-stat {
     padding: 10px 12px;
@@ -1053,7 +1386,7 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     gap: 3px;
 }
 .tilo-rep-stat span { font-size: 10.5px; color: var(--t-muted); font-weight: 700; }
-.tilo-rep-stat strong { font-size: 13px; font-weight: 800; color: var(--t-text); font-variant-numeric: tabular-nums; }
+.tilo-rep-stat strong { font-size: 13px; font-weight: 800; color: var(--t-text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
 .tilo-rep-day-card {
     border-radius: 15px;
@@ -1062,10 +1395,11 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     overflow: hidden;
 }
 .tilo-rep-day-head {
-    padding: 11px 13px;
+    padding: 11px 12px;
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 10px;
     border-bottom: 1px solid var(--t-border);
 }
@@ -1079,44 +1413,55 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 10px;
-    padding: 7px 9px;
-    border-radius: 10px;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 11px;
     background: var(--t-card-glass);
     border: 1px solid var(--t-border);
 }
 .tilo-rep-sub {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
     font-size: 10.5px;
     font-weight: 800;
     color: var(--t-accent);
     background: var(--t-accent-soft);
-    padding: 1px 7px;
+    padding: 1px 8px;
     border-radius: 999px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
-.tilo-rep-note { color: var(--t-text-soft); }
+.tilo-rep-note { color: var(--t-text-soft); overflow-wrap: anywhere; }
 
 /* ==================== ۱۰. تایمر جایگزین Vue (در صورت نبود tilo-timer.js) ==================== */
 
 .tilo-tm-modes {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
     padding: 4px;
     border-radius: 15px;
 }
 .tilo-tm-mode-btn {
     min-height: 40px;
+    min-width: 0;
     border: none;
     border-radius: 11px;
     background: transparent;
     color: var(--t-muted);
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 700;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
+    gap: 4px;
     cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     transition: background-color 0.16s ease, color 0.16s ease;
 }
 .tilo-tm-mode-btn.is-active {
@@ -1124,7 +1469,7 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     color: var(--t-accent);
 }
 .tilo-tm-stage {
-    padding: 20px 18px;
+    padding: 20px 16px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1136,6 +1481,7 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    flex-wrap: wrap;
 }
 .tilo-status-pill {
     display: inline-flex;
@@ -1167,8 +1513,8 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     gap: 5px;
     cursor: pointer;
 }
-.tilo-tm-active { text-align: center; }
-.tilo-tm-active-title { font-size: 15px; font-weight: 800; color: var(--t-text); margin: 0; }
+.tilo-tm-active { text-align: center; max-width: 100%; }
+.tilo-tm-active-title { font-size: 15px; font-weight: 800; color: var(--t-text); margin: 0; overflow-wrap: anywhere; }
 .tilo-tm-subtle-tag {
     font-size: 10.5px;
     color: var(--t-muted);
@@ -1218,6 +1564,7 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     width: 100%;
     display: flex;
     justify-content: space-around;
+    flex-wrap: wrap;
     gap: 8px;
     padding: 9px 10px;
     border-radius: 12px;
@@ -1227,7 +1574,7 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     font-variant-numeric: tabular-nums;
 }
 .tilo-tm-meta strong { color: var(--t-text); }
-.tilo-tm-actions { width: 100%; display: flex; gap: 8px; }
+.tilo-tm-actions { width: 100%; display: flex; gap: 8px; flex-wrap: wrap; }
 .tilo-tm-subactions { display: flex; align-items: center; gap: 10px; }
 .tilo-tm-panel-box { padding: 12px; border-radius: 13px; background: var(--t-inset); border: 1px solid var(--t-border); }
 .tilo-tm-part-list { display: flex; flex-direction: column; gap: 6px; }
@@ -1244,7 +1591,7 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
 .tilo-tm-part-card.is-selected { border-color: var(--t-accent); background: var(--t-accent-soft); }
 .tilo-tm-part-topic { font-size: 13px; font-weight: 800; }
 
-/* ==================== ۱۱. تنظیمات رنگ تأکیدی و مودال‌های Vue ==================== */
+/* ==================== ۱۱. تنظیمات رنگ تأکیدی و مودال‌های Matte Glass ==================== */
 
 .tilo-accent-chip {
     display: inline-flex;
@@ -1254,7 +1601,7 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     padding: 0 12px;
     border-radius: 12px;
     border: 1px solid var(--t-border-strong);
-    background: var(--t-inset);
+    background: var(--t-inset-glass);
     color: var(--t-text-soft);
     font-size: 12px;
     font-weight: 700;
@@ -1299,6 +1646,8 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     border-radius: 24px 24px 0 0;
     padding: 18px 18px calc(20px + env(safe-area-inset-bottom, 0px));
     box-shadow: inset 0 1px 0 var(--t-top-edge), var(--t-shadow-md);
+    backdrop-filter: blur(20px) saturate(124%);
+    -webkit-backdrop-filter: blur(20px) saturate(124%);
     animation: tiloSheetUp 0.22s var(--t-ease);
 }
 @media (min-width: 640px) {
@@ -1309,7 +1658,7 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     height: 40px;
     border-radius: 11px;
     border: 1px solid var(--t-border);
-    background: var(--t-inset);
+    background: var(--t-inset-glass);
     color: var(--t-muted);
     display: inline-flex;
     align-items: center;
@@ -1328,7 +1677,7 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     height: 48px;
     right: 14px;
     bottom: calc(5.6rem + env(safe-area-inset-bottom, 0px));
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.16);
     border-radius: 15px;
     background: var(--t-accent-solid);
     color: var(--t-on-accent);
@@ -1337,7 +1686,7 @@ body.tilo-theme-day #app > nav.soft-card > button.tilo-nav-active {
     justify-content: center;
     padding: 0;
     cursor: pointer;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 8px 20px rgba(0, 0, 0, 0.26);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 8px 22px rgba(0, 0, 0, 0.26);
     touch-action: manipulation;
     transition: transform 0.16s var(--t-ease), background-color 0.18s ease;
 }
