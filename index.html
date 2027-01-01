@@ -6,6 +6,9 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#111916">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png">
     <title>tilo | فضای آرام مطالعه و تمرکز</title>
 
     <!-- استایل بحرانی لودینگ و ایزوله‌سازی کامل چاپ/PDF (مستقل از کش CSS و CDNها) -->
@@ -18,7 +21,7 @@
             font-family: Vazirmatn, Tahoma, system-ui, -apple-system, sans-serif;
             -webkit-tap-highlight-color: transparent;
         }
-        body > div:not(#app):not([id^="tilo-"]):not([id^="tltb-"]):not([id^="thb-"]):not([id^="tsync-"]):not([id^="ttm-"]):not([id^="tn"]):not([role="dialog"]):not([role="status"]) { display: none !important; }
+        body > div:not(#app):not([id^="tilo-"]):not([id^="tltb-"]):not([id^="thb-"]):not([id^="tsync-"]):not([id^="ttm-"]):not([id^="tn"]):not([id^="tgd-"]):not([role="dialog"]):not([role="status"]) { display: none !important; }
 
         /* مخفی‌سازی قطعی قالب گزارش مشاور روی صفحه عادی */
         html body #tilo-print-report,
@@ -326,7 +329,7 @@
     <!-- استایل اصلی محلی -->
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <link rel="stylesheet" href="./tilo-ui.css?v=21">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.0.0/Vazirmatn-font-face.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/Vazirmatn-font-face.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.2/css/all.min.css">
     
     <!-- Tailwind غیرمسدودکننده -->
@@ -4057,5 +4060,24 @@
             window.addEventListener('load', ensureBtn);
         })();
     </script>
+<script>
+(function () {
+  if (!('serviceWorker' in navigator)) return;
+  if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) return;
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
+      .then(function (reg) {
+        reg.addEventListener('updatefound', function () {
+          var sw = reg.installing;
+          if (!sw) return;
+          sw.addEventListener('statechange', function () {
+            if (sw.state === 'installed' && navigator.serviceWorker.controller) sw.postMessage({ type: 'SKIP_WAITING' });
+          });
+        });
+      })
+      .catch(function (e) { console.warn('[tilo-sw]', e); });
+  });
+})();
+</script>
 </body>
 </html>
