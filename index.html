@@ -324,7 +324,7 @@
     </style>
 
     <!-- استایل اصلی محلی -->
-    <link rel="stylesheet" href="./tilo-ui.css?v=19">
+    <link rel="stylesheet" href="./tilo-ui.css?v=20">
 
     <!-- فونت و آیکون‌ها به‌صورت غیرمسدودکننده تا لودر از میلی‌ثانیه اول دیده شود -->
     
@@ -546,7 +546,7 @@
         <div v-if="showWelcomeModal" class="tilo-onboard-backdrop">
             <div class="tilo-onboard-card">
                 <div class="tilo-onboard-top">
-                    <span class="tilo-onboard-step">مرحله {{ onboardingStep }} از ۴</span>
+                    <span class="tilo-onboard-step">مرحله <span class="tilo-num">{{ onboardingStep }}/4</span></span>
                     <button type="button" @click="skipOnboarding" class="tilo-link-btn">بعداً تنظیم می‌کنم</button>
                 </div>
 
@@ -683,12 +683,12 @@
         </div>
 
         <!-- ==================== منوی ناوبری اصلی (تطبیق‌شده با نقش + «بیشتر») ==================== -->
-        <nav class="soft-card w-full md:w-60 md:h-full flex md:flex-col justify-around md:justify-start p-2 md:p-4 order-last md:order-first z-50 fixed md:relative bottom-0 left-0 right-0 border-t md:border-t-0 md:border-l border-slate-800/80">
+        <nav class="soft-card w-full md:w-60 md:h-full flex md:flex-col justify-around md:justify-start order-last md:order-first z-50 fixed md:relative bottom-0 left-0 right-0">
             <div class="hidden md:flex items-center gap-3 mb-6 px-2 pt-1">
-                <div class="w-9 h-9 rounded-xl bg-primary flex items-center justify-center text-white font-black text-base">t</div>
+                <div class="tilo-brand-mark">t</div>
                 <div class="min-w-0">
-                    <h1 class="text-lg font-extrabold tracking-tight text-white">tilo</h1>
-                    <span class="text-[11px] text-slate-400 block truncate">{{ settings.userName || currentRoleLabel }}</span>
+                    <h1 class="text-lg font-extrabold tracking-tight text-white leading-tight">tilo</h1>
+                    <span class="text-[11px] text-slate-400 block truncate mt-0.5">{{ settings.userName || currentRoleLabel }}</span>
                 </div>
             </div>
 
@@ -697,9 +697,9 @@
                 @click="selectTab(tab.id)"
                 :class="navClass(tab.id)"
                 class="relative">
-                <i :class="tab.icon" class="text-base md:w-6"></i>
-                <span class="text-[11px] md:text-sm mt-1 md:mt-0">{{ tab.label }}</span>
-                <span v-if="tab.id === 'parts' && pendingParts.length > 0" class="absolute top-1 right-2 md:top-auto md:left-3 bg-primary text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">
+                <i :class="tab.icon" class="text-base md:w-5 text-center"></i>
+                <span class="text-[11px] md:text-[13px] mt-1 md:mt-0">{{ tab.label }}</span>
+                <span v-if="tab.id === 'parts' && pendingParts.length > 0" class="tilo-nav-badge tilo-num">
                     {{ pendingParts.length }}
                 </span>
                 <span v-if="tab.id === 'timer' && timer.active" class="absolute top-1.5 right-3 w-2 h-2 bg-sage rounded-full"></span>
@@ -711,8 +711,8 @@
                 @click="moreMenuOpen = !moreMenuOpen"
                 :class="navClass('more')"
                 class="relative md:mt-auto">
-                <i class="fas fa-ellipsis-h text-base md:w-6"></i>
-                <span class="text-[11px] md:text-sm mt-1 md:mt-0">بیشتر</span>
+                <i class="fas fa-ellipsis-h text-base md:w-5 text-center"></i>
+                <span class="text-[11px] md:text-[13px] mt-1 md:mt-0">بیشتر</span>
             </button>
         </nav>
 
@@ -764,54 +764,60 @@
             <!-- ==================== ۱. تب داشبورد و تحلیل ==================== -->
             <div v-show="currentTab === 'dashboard'" class="space-y-5 max-w-4xl mx-auto">
 
-                <!-- خلاصه یک‌خطی امروز (انجام‌شده / باقی‌مانده) -->
-                <div class="tilo-today-strip soft-card">
-                    <div class="tilo-today-strip-text">{{ todaySummaryLine }}</div>
+                <!-- کارت یکپارچه امروز: پیشرفت هدف + شروع سریع + یک اقدام اصلی -->
+                <section class="soft-card tilo-hero-today">
+                    <div class="tilo-hero-top">
+                        <div class="min-w-0 flex-1">
+                            <div class="tilo-today-strip-text">{{ todaySummaryLine }}</div>
+                            <p class="tilo-hero-goal">
+                                {{ settings.periodGoal || 'هدف روزانه:' }}
+                                <span v-if="settings.periodGoal"> · هدف: </span>
+                                <span class="tilo-num">{{ formatMinutes(settings.dailyGoal) }}</span>
+                            </p>
+                        </div>
+                        <span class="tilo-goal-pill tilo-num">{{ todayStats.goalProgress }}%</span>
+                    </div>
+
                     <div class="tilo-today-bar">
                         <div class="tilo-today-bar-fill" :style="{ width: todayStats.goalProgress + '%' }"></div>
                     </div>
-                </div>
 
-                <!-- کارت استمرار مطالعه (Study Streak) -->
+                    <div class="tilo-hero-actions">
+                        <div class="tilo-quick-group">
+                            <button type="button" @click="quickStartMinutes(25)" class="tilo-chip"><span class="tilo-num">25m</span> سریع</button>
+                            <button type="button" @click="quickStartMinutes(50)" class="tilo-chip"><span class="tilo-num">50m</span> عمیق</button>
+                        </div>
+                        <button type="button" @click="currentTab = 'parts'" class="btn-calm bg-primary text-white text-xs py-2 px-4">
+                            + {{ roleLabels.addPartCta }}
+                        </button>
+                    </div>
+                </section>
+
+                <!-- نوار استمرار مطالعه (Study Streak) -->
                 <div class="soft-card tilo-streak-card">
                     <div class="tilo-streak-main">
                         <div>
                             <div class="tilo-streak-head">
                                 <span class="tilo-streak-count">
-                                    <template v-if="studyStreak.current > 0">{{ studyStreak.current }} روز پشت‌سرهم</template>
+                                    <template v-if="studyStreak.current > 0"><span class="tilo-num">{{ studyStreak.current }}</span> روز پشت‌سرهم</template>
                                     <template v-else>زنجیره امروز را شروع کن</template>
                                 </span>
                                 <span class="tilo-streak-badge" :class="studyStreak.todayDone ? 'is-done' : 'is-pending'">
-                                    {{ studyStreak.todayDone ? 'امروز ثبت شد' : 'امروز ثبت نشده' }}
+                                    {{ studyStreak.todayDone ? 'ثبت شد' : 'در انتظار ثبت' }}
                                 </span>
                             </div>
                             <p class="tilo-streak-sub">
-                                بهترین رکورد: <strong>{{ studyStreak.best }} روز</strong>
-                                <span v-if="!studyStreak.todayDone && studyStreak.current > 0"> · با تکمیل یک پارت امروز، زنجیره حفظ می‌شود</span>
+                                بهترین رکورد: <strong class="tilo-num">{{ studyStreak.best }}</strong> روز
+                                <span v-if="!studyStreak.todayDone && studyStreak.current > 0"> · یک پارت امروز زنجیره را حفظ می‌کند</span>
                             </p>
                         </div>
 
-                        <div class="tilo-streak-week" aria-label="وضعیت ۷ روز اخیر">
+                        <div class="tilo-streak-week" aria-label="وضعیت 7 روز اخیر">
                             <div v-for="d in studyStreak.last7" :key="d.iso" class="tilo-streak-day" :title="d.label + ': ' + d.minutes + ' دقیقه'">
                                 <span class="tilo-streak-dot" :class="{ 'is-active': d.active, 'is-today': d.isToday }"></span>
                                 <span class="tilo-streak-dlbl">{{ d.shortDay }}</span>
                             </div>
                         </div>
-                    </div>
-                </div>
-
-                <!-- کارت اقدام اصلی و شروع سریع -->
-                <div class="soft-card p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                        <p class="text-sm font-bold text-white">{{ settings.periodGoal || 'تمرکز امروزت را از یک پارت کوتاه شروع کن' }}</p>
-                        <p class="text-xs text-slate-400 mt-0.5">هدف روزانه: {{ formatMinutes(settings.dailyGoal) }} ({{ todayStats.goalProgress }}٪)</p>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-2">
-                        <button type="button" @click="quickStartMinutes(25)" class="tilo-chip">۲۵ دقیقه</button>
-                        <button type="button" @click="quickStartMinutes(50)" class="tilo-chip">۵۰ دقیقه</button>
-                        <button type="button" @click="currentTab = 'parts'" class="btn-calm bg-primary text-white text-xs py-2 px-3.5">
-                            + {{ roleLabels.addPartCta }}
-                        </button>
                     </div>
                 </div>
 
@@ -1630,9 +1636,14 @@
                 <div class="soft-card p-5 space-y-4">
                     <div class="flex flex-wrap justify-between items-center gap-2">
                         <h3 class="font-bold text-white text-base">برنامه هفتگی</h3>
-                        <button type="button" @click="openTimeblockModal" class="btn-calm bg-primary text-white text-xs py-2 px-3.5">
-                            <i class="fas fa-clock"></i> باز کردن تایم‌بلاک ساعتی
-                        </button>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button type="button" @click="openHabitsModal" class="btn-calm bg-slate-800 text-slate-200 text-xs py-2 px-3.5">
+                                <i class="fas fa-seedling"></i> عادت‌ها
+                            </button>
+                            <button type="button" @click="openTimeblockModal" class="btn-calm bg-primary text-white text-xs py-2 px-3.5">
+                                <i class="fas fa-clock"></i> تایم‌بلاک ساعتی
+                            </button>
+                        </div>
                     </div>
 
                     <div class="flex flex-wrap gap-1.5">
@@ -1919,82 +1930,85 @@
         </main>
 
         <!-- ==================== مودال تکمیل و ویرایش پارت ==================== -->
-        <div v-if="completingPart" class="fixed inset-0 z-[100000] flex items-center justify-center p-4 overflow-y-auto">
-            <div class="soft-card w-full max-w-md p-6 space-y-3.5 my-auto">
-                <div class="flex justify-between items-center border-b border-slate-800 pb-2.5">
+        <div v-if="completingPart" class="tilo-modal-backdrop" role="dialog" aria-modal="true" @click.self="closeCompleteModal">
+            <div class="tilo-modal-card space-y-4">
+                <div class="flex justify-between items-center border-b border-slate-800 pb-3">
                     <h3 class="font-bold text-white text-base">
                         {{ completingPart.isEditMode ? 'ویرایش پارت' : 'ثبت اتمام پارت' }}
                     </h3>
-                    <button type="button" @click="closeCompleteModal" class="text-slate-400 hover:text-white px-2">✕</button>
+                    <button type="button" @click="closeCompleteModal" class="tilo-modal-close" aria-label="بستن">✕</button>
                 </div>
 
                 <div>
                     <label class="tilo-field-label">عنوان / مبحث</label>
-                    <input type="text" v-model="completingPart.topic" class="input-calm text-xs py-2">
+                    <input type="text" v-model="completingPart.topic" class="input-calm text-sm">
                 </div>
 
-                <div class="grid gap-2" :class="isWorkOrPersonal ? 'grid-cols-1' : 'grid-cols-2'">
+                <div class="grid gap-3" :class="isWorkOrPersonal ? 'grid-cols-1' : 'grid-cols-2'">
                     <div>
                         <label class="tilo-field-label">زمان واقعی (دقیقه) *</label>
-                        <input type="number" v-model.number="completingPart.realTime" min="1" class="input-calm text-base font-bold text-center py-1.5">
+                        <input type="number" inputmode="numeric" v-model.number="completingPart.realTime" min="1" class="input-calm text-lg font-bold text-center">
                     </div>
                     <div v-if="isStudent || isUniversity">
-                        <label class="tilo-field-label">{{ isStudent ? 'تعداد سؤالات تشریحی' : 'تعداد تمرین / کوییز' }}</label>
-                        <input type="number" v-model.number="completingPart.descriptiveCount" min="0" class="input-calm text-base font-bold text-center py-1.5">
+                        <label class="tilo-field-label">{{ isStudent ? 'تعداد سوالات تشریحی' : 'تعداد تمرین / کوییز' }}</label>
+                        <input type="number" inputmode="numeric" v-model.number="completingPart.descriptiveCount" min="0" class="input-calm text-lg font-bold text-center">
                     </div>
                 </div>
 
-                <div v-if="isStudent" class="p-3 bg-slate-900/60 rounded-xl border border-slate-800 space-y-2">
-                    <label class="tilo-field-label">عملکرد تستی این پارت</label>
-                    <div class="grid grid-cols-3 gap-2">
+                <div v-if="isStudent" class="p-3.5 bg-slate-900/60 rounded-2xl border border-slate-800 space-y-2.5">
+                    <label class="tilo-field-label mb-0">عملکرد تستی این پارت</label>
+                    <div class="grid grid-cols-3 gap-2.5">
                         <div>
-                            <span class="text-xs text-sage block mb-1 text-center">درست</span>
-                            <input type="number" v-model.number="completingPart.tests.correct" min="0" class="input-calm text-center text-xs py-1.5">
+                            <span class="text-xs text-sage block mb-1 text-center font-bold">درست</span>
+                            <input type="number" inputmode="numeric" v-model.number="completingPart.tests.correct" min="0" class="input-calm text-center text-base font-bold">
                         </div>
                         <div>
-                            <span class="text-xs text-roseSoft block mb-1 text-center">غلط</span>
-                            <input type="number" v-model.number="completingPart.tests.wrong" min="0" class="input-calm text-center text-xs py-1.5">
+                            <span class="text-xs text-roseSoft block mb-1 text-center font-bold">غلط</span>
+                            <input type="number" inputmode="numeric" v-model.number="completingPart.tests.wrong" min="0" class="input-calm text-center text-base font-bold">
                         </div>
                         <div>
-                            <span class="text-xs text-slate-400 block mb-1 text-center">نزده</span>
-                            <input type="number" v-model.number="completingPart.tests.unanswered" min="0" class="input-calm text-center text-xs py-1.5">
+                            <span class="text-xs text-slate-400 block mb-1 text-center font-bold">نزده</span>
+                            <input type="number" inputmode="numeric" v-model.number="completingPart.tests.unanswered" min="0" class="input-calm text-center text-base font-bold">
                         </div>
                     </div>
                 </div>
 
                 <div>
                     <label class="tilo-field-label">یادداشت کوتاه (اختیاری)</label>
-                    <input type="text" v-model="completingPart.notes" class="input-calm text-xs py-2" placeholder="نکته یا جمع‌بندی این پارت...">
+                    <textarea v-model="completingPart.notes" rows="2" class="input-calm text-xs" placeholder="نکته یا جمع‌بندی این پارت..."></textarea>
                 </div>
 
-                <div class="flex gap-2 pt-2">
-                    <button type="button" @click="confirmCompletePart(true)" class="btn-calm bg-primary text-white flex-1 py-2.5 text-xs">ذخیره نهایی</button>
-                    <button type="button" v-if="!completingPart.isEditMode" @click="confirmCompletePart(false)" class="btn-calm bg-slate-800 text-slate-200 text-xs py-2.5 px-3">در انتظار بماند</button>
+                <div class="flex flex-col gap-2 pt-2">
+                    <button type="button" @click="confirmCompletePart(true)" class="btn-calm bg-primary text-white w-full">ذخیره نهایی (تکمیل‌شده)</button>
+                    <button type="button" @click="confirmCompletePart(false)" class="btn-calm bg-slate-800 text-slate-200 w-full">ذخیره برای بعد (در انتظار بماند)</button>
                 </div>
             </div>
         </div>
 
         <!-- ==================== مودال جزئیات پارت ==================== -->
-        <div v-if="detailPart" class="fixed inset-0 z-[100000] flex items-center justify-center p-4 overflow-y-auto">
-            <div class="soft-card w-full max-w-md p-6 space-y-4 my-auto text-xs tilo-break">
+        <div v-if="detailPart" class="tilo-modal-backdrop" role="dialog" aria-modal="true" @click.self="detailPart = null">
+            <div class="tilo-modal-card space-y-4 text-xs tilo-break">
                 <div class="flex justify-between items-center border-b border-slate-800 pb-3">
                     <h3 class="font-bold text-white text-base">جزئیات پارت</h3>
-                    <button type="button" @click="detailPart = null" class="text-slate-400 hover:text-white px-2">✕</button>
+                    <button type="button" @click="detailPart = null" class="tilo-modal-close" aria-label="بستن">✕</button>
                 </div>
 
-                <div class="space-y-2 p-3.5 rounded-xl bg-slate-900/60">
+                <div class="space-y-2.5 p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
                     <p><span class="text-slate-400">برچسب / درس:</span> <strong>{{ (detailPart.subjects || []).join('، ') }}</strong></p>
                     <p><span class="text-slate-400">عنوان:</span> <strong>{{ detailPart.topic }}</strong></p>
                     <p v-if="detailPart.description"><span class="text-slate-400">توضیح:</span> {{ detailPart.description }}</p>
-                    <p><span class="text-slate-400">تاریخ:</span> {{ detailPart.dateStr }}</p>
-                    <p><span class="text-slate-400">زمان واقعی / هدف:</span> <strong>{{ detailPart.realTime }} دقیقه</strong> از {{ detailPart.plannedTime }} دقیقه</p>
+                    <p><span class="text-slate-400">تاریخ:</span> <span class="tilo-num">{{ detailPart.dateStr }}</span></p>
+                    <p><span class="text-slate-400">زمان واقعی / هدف:</span> <strong class="tilo-num">{{ detailPart.realTime }}</strong> دقیقه از <span class="tilo-num">{{ detailPart.plannedTime }}</span> دقیقه</p>
+                    <p v-if="(isStudent || isUniversity) && detailPart.descriptiveCount > 0">
+                        <span class="text-slate-400">{{ isStudent ? 'سوالات تشریحی:' : 'تمرین / کوییز:' }}</span> <strong class="tilo-num">{{ detailPart.descriptiveCount }}</strong>
+                    </p>
                     <p v-if="isStudent && detailPart.tests && detailPart.tests.total > 0">
-                        <span class="text-slate-400">تست‌ها:</span> {{ detailPart.tests.total }} (درست {{ detailPart.tests.correct }} · غلط {{ detailPart.tests.wrong }} · درصد {{ calcPartPercent(detailPart.tests) }}٪)
+                        <span class="text-slate-400">تست‌ها:</span> <span class="tilo-num">{{ detailPart.tests.total }}</span> (درست <span class="tilo-num">{{ detailPart.tests.correct }}</span> · غلط <span class="tilo-num">{{ detailPart.tests.wrong }}</span> · درصد <span class="tilo-num">{{ calcPartPercent(detailPart.tests) }}%</span>)
                     </p>
                     <p v-if="detailPart.notes"><span class="text-slate-400">یادداشت:</span> {{ detailPart.notes }}</p>
                 </div>
 
-                <button type="button" @click="detailPart = null" class="btn-calm bg-slate-800 text-white w-full py-2.5">بستن</button>
+                <button type="button" @click="detailPart = null" class="btn-calm bg-slate-800 text-white w-full">بستن</button>
             </div>
         </div>
 
@@ -2115,18 +2129,21 @@
                             toastHandle = setTimeout(() => { toastMessage.value = ''; }, 2400);
                         };
 
+                        const toEnDigits = (s) => String(s ?? '')
+                            .replace(/[۰-۹]/g, ch => '۰۱۲۳۴۵۶۷۸۹'.indexOf(ch))
+                            .replace(/[٠-٩]/g, ch => '٠١٢٣٤٥٦٧٨٩'.indexOf(ch));
+
                         const getTehranDateISO = (d = new Date()) => {
-                            return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
-                                .replace(/[۰-۹]/g, ch => '۰۱۲۳۴۵۶۷۸۹'.indexOf(ch));
+                            return toEnDigits(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d));
                         };
                         const getTehranTimeStr = (d = new Date()) => {
-                            return new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+                            return toEnDigits(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hour12: false }).format(d));
                         };
                         const getTehranFullDateStr = (d = new Date()) => {
-                            return new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(d);
+                            return toEnDigits(new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(d));
                         };
                         const getTehranShortDateStr = (d = new Date()) => {
-                            return new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran' }).format(d);
+                            return toEnDigits(new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran' }).format(d));
                         };
 
                         const currentDateStr = ref(getTehranFullDateStr());
@@ -2146,10 +2163,10 @@
                         ];
 
                         const dailyGoalPresets = [
-                            { mins: 120, label: '۲ ساعت' },
-                            { mins: 240, label: '۴ ساعت' },
-                            { mins: 360, label: '۶ ساعت' },
-                            { mins: 480, label: '۸ ساعت' }
+                            { mins: 120, label: '2 ساعت' },
+                            { mins: 240, label: '4 ساعت' },
+                            { mins: 360, label: '6 ساعت' },
+                            { mins: 480, label: '8 ساعت' }
                         ];
 
                         const accentOptions = [
@@ -2970,15 +2987,16 @@
                         });
 
                         const navClass = (tab) => [
-                            'flex flex-col md:flex-row items-center p-2 md:px-3.5 md:py-2.5 rounded-xl transition font-semibold md:mb-1',
-                            currentTab.value === tab ? 'bg-primary/20 text-primarySoft' : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
+                            'flex flex-col md:flex-row items-center justify-center md:justify-start font-bold',
+                            currentTab.value === tab ? 'tilo-nav-active' : ''
                         ];
 
                         const formatMinutes = (m) => {
-                            if (!m || m <= 0) return '۰ دقیقه';
-                            if (m < 60) return `${m} دقیقه`;
-                            const h = Math.floor(m / 60);
-                            const rem = m % 60;
+                            const val = Math.round(Number(m) || 0);
+                            if (val <= 0) return '0 دقیقه';
+                            if (val < 60) return `${val} دقیقه`;
+                            const h = Math.floor(val / 60);
+                            const rem = val % 60;
                             return rem > 0 ? `${h} ساعت و ${rem} دقیقه` : `${h} ساعت`;
                         };
 
@@ -3437,6 +3455,14 @@
                             }
                         };
 
+                        const openHabitsModal = () => {
+                            if (window.tiloHabits && typeof window.tiloHabits.open === 'function') {
+                                window.tiloHabits.open('habits');
+                            } else {
+                                openTimeblockModal();
+                            }
+                        };
+
                         const selectTimerMode = (modeKey) => {
                             if (timer.value.active) return showToast('هنگام اجرای تایمر نمی‌توان حالت را تغییر داد');
                             timer.value.phase = 'focus';
@@ -3765,10 +3791,8 @@
                             } else {
                                 const idx = parts.value.findIndex(p => p.id === cp.id);
                                 if (idx !== -1) {
-                                    if (!wasEdit) {
-                                        cp.status = markAsCompleted ? 'completed' : 'pending';
-                                        cp.completedAt = Date.now();
-                                    }
+                                    cp.status = markAsCompleted ? 'completed' : 'pending';
+                                    if (markAsCompleted) cp.completedAt = cp.completedAt || Date.now();
                                     parts.value[idx] = cp;
                                 }
                             }
@@ -3900,20 +3924,23 @@
 
                         onMounted(() => {
                             loadAll();
-                            window.addEventListener('storage', (ev) => {
-                                if (ev && ev.key === 'sp_pro_parts') {
-                                    try {
-                                        const fresh = JSON.parse(localStorage.getItem('sp_pro_parts') || '[]');
-                                        if (Array.isArray(fresh)) parts.value = fresh;
-                                    } catch (_) {}
-                                }
-                            });
-                            window.TiloPlus = window.TiloPlus || {};
-                            window.TiloPlus.reloadParts = () => {
+                            const reloadPartsFromStorage = () => {
                                 try {
                                     const fresh = JSON.parse(localStorage.getItem('sp_pro_parts') || '[]');
                                     if (Array.isArray(fresh)) parts.value = fresh;
                                 } catch (_) {}
+                            };
+                            window.addEventListener('storage', (ev) => {
+                                if (ev && ev.key === 'sp_pro_parts') reloadPartsFromStorage();
+                            });
+                            window.addEventListener('tilo:parts-updated', reloadPartsFromStorage);
+                            window.addEventListener('tilo:part-completed', reloadPartsFromStorage);
+
+                            window.TiloPlus = window.TiloPlus || {};
+                            window.TiloPlus.reloadParts = reloadPartsFromStorage;
+                            window.TiloPlus.vueState = {
+                                get parts() { return parts.value; },
+                                set parts(val) { if (Array.isArray(val)) parts.value = val; }
                             };
                         });
 
@@ -3941,7 +3968,7 @@
                             toggleTimerSound, skipBreakPhase, extendTimerMinutes, cancelActiveTimer,
                             setTimerStyle, switchTimerMode, currentTargetMinutes, activeTimerInfo, formattedTimer, timerProgressPercent,
                             completingPart, pendingSession, detailPart, closeCompleteModal,
-                            weekDays, selectedWeekDay, scheduleForm, currentDaySchedule, openTimeblockModal, sendPartToTimeblock,
+                            weekDays, selectedWeekDay, scheduleForm, currentDaySchedule, openTimeblockModal, openHabitsModal, sendPartToTimeblock,
                             problems, problemForm, problemFilter, filteredProblems, addProblem, cycleProblemStatus, deleteProblem,
                             calc, calcTotalTests, calcPercentTotal, calcPercentAccuracy, calcPercentNegative,
                             settings, customSubjectInput, navClass, formatMinutes, calcPartPercent,
@@ -3977,7 +4004,6 @@
     <script src="./tilo-martell-paste.js?v=19" defer></script>
     <script src="./tilo-martell-bridge.js?v=19" defer></script>
     <script src="./tilo-guide.js?v=2"></script>
-<link rel="stylesheet" href="./tilo-ui.css?v=19">
     <script src="./tilo-sync.js?v=4"></script>
     <script src="./tilo-timer.js?v=4"></script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.0.0/Vazirmatn-font-face.css">
@@ -4004,8 +4030,7 @@
                 btn.type = 'button';
                 btn.id = 'tilo-martell-launcher';
                 btn.setAttribute('aria-label', 'تایم‌بلاک زندگی');
-                btn.textContent = '📅';
-                btn.style.cssText = 'position:fixed;z-index:99980;width:48px;height:48px;right:14px;bottom:calc(5.6rem + env(safe-area-inset-bottom,0px));border:1px solid var(--t-border,#3a4c40);border-radius:14px;background:var(--t-accent-solid,#35634e);color:#fff;font-size:20px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;box-shadow:0 4px 12px rgba(0,0,0,.22)';
+                btn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="3"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
                 btn.addEventListener('click', function (e) {
                     e.preventDefault();
                     e.stopPropagation();
